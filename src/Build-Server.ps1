@@ -1,4 +1,4 @@
-#requires -Version 2.0
+#requires -Version 5.1
 
 [CmdletBinding()]
 param(
@@ -9,6 +9,9 @@ param(
 
 Set-StrictMode -Version 2.0
 $ErrorActionPreference = 'Stop'
+
+$release = (Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\NET Framework Setup\NDP\v4\Full' -Name Release -ErrorAction SilentlyContinue).Release
+if (-not $release -or $release -lt 528040) { throw '.NET Framework 4.8 or later is required to build and run the server.' }
 
 $projectRoot = Split-Path -Parent $PSScriptRoot
 $serverDir = Join-Path -Path $PSScriptRoot -ChildPath 'server'
@@ -27,8 +30,7 @@ if (-not (Test-Path -LiteralPath $outputDirectory)) {
 }
 
 $compilerCandidates = @(
-    (Join-Path -Path $env:WINDIR -ChildPath 'Microsoft.NET\Framework\v4.0.30319\csc.exe'),
-    (Join-Path -Path $env:WINDIR -ChildPath 'Microsoft.NET\Framework\v3.5\csc.exe')
+    (Join-Path -Path $env:WINDIR -ChildPath 'Microsoft.NET\Framework\v4.0.30319\csc.exe')
 )
 
 $compiler = $null
@@ -40,7 +42,7 @@ foreach ($candidate in $compilerCandidates) {
 }
 
 if (-not $compiler) {
-    throw 'C# compiler was not found. Enable .NET Framework 3.5 or install a Windows SDK on the build host.'
+    throw 'C# compiler was not found. Install .NET Framework 4.8 on the build host.'
 }
 
 # AdLookupService.cs's use of System.DirectoryServices.ActiveDirectory.Domain

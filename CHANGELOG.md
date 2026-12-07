@@ -4,7 +4,36 @@ All notable changes to this project will be documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
-**Versioning note:** as of 2026-07-18, the client agent (`WindowsInventoryLiteClient.cs`) tracks its own version independently of the server/dashboard version below. The client version only changes when client-supported functionality itself changes (new inventory fields, new client-side behavior) - server-side fixes and dashboard changes do not bump it, so a server update does not mark already-deployed clients as outdated and force a reinstall. The client version was reset to `0.2.0` at this point; entries above `0.16.7` in this file describe the server/dashboard only unless a client change is explicitly called out.
+**Versioning:** the server/dashboard, Windows client, and Linux client have independent versions. A client version changes only when its functionality changes. Server-only fixes keep the client versions and binaries unchanged; older entries retain their historical component versions.
+
+## [1.0.10] - 2026-12-06
+
+Server 1.0.10; Windows client 0.18.2; Linux client unchanged at 0.3.0.
+
+- Publication: exclude local agent instructions, internal plans and specifications; retain public API and operations documentation.
+
+- Server: preserve current WSUS, AD description and sticky USB fields during concurrent report updates; atomically replace report files.
+- Server: follow bounded, validated Microsoft HTTPS redirects for WSUS CAB downloads; reject incomplete or ambiguous HTTP request framing.
+- Server/dashboard: reject malformed report collections and tolerate malformed collections already on disk; wrap navigation and subtabs on small screens.
+- Windows client 0.18.2: serialize learned-state read/merge/write across service timers and atomically replace the cache file.
+- Build/docs: require .NET Framework 4.8 for the server, restore functional MSBuild entry points, correct token/bootstrap examples and configuration/API documentation. Windows client .NET 3.5/4.0 support is retained. Linux client remains 0.3.0.
+
+## [1.0.9] - 2026-12-06
+
+### Fixed
+
+- Stream `wsusscn2.cab` to clients through an 80 KiB buffer. Each concurrent scan download previously allocated the entire CAB on the server's large object heap, where the array could remain until a generation 2 collection after the transfer ended.
+- Enforce ingestion-rejection and software-attempt log retention before filesystem writes. Persistent disk errors no longer bypass the in-memory limits. The next successful write restores the retained snapshot, including events received during the outage.
+
+### Tests
+
+- Add server regression checks for bounded CAB writes, exact content and headers, file-handle cleanup after a failed response, and both logs' retention and recovery during disk failure.
+- Remove calendar-date and clock-resolution dependencies from two existing server self-tests. Restore scratch registry ACLs after permission tests so non-elevated Pester runs can clean up their own keys.
+
+### Release
+
+- Server/dashboard version **1.0.9**. Windows client remains **0.18.1** and Linux client remains **0.3.0**; client source and the committed Linux binary are unchanged.
+- Document the server's memory behaviour and diagnostics in `docs/server-memory.md`. The client protocol is unchanged.
 
 ## [1.0.8] - Test coverage: ReadRequest limits, license-key-sources CRUD, dashboard JS, and installer timeout/kill/cleanup
 

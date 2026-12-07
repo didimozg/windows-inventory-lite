@@ -1,20 +1,15 @@
-<Project ToolsVersion="3.5" DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+<Project ToolsVersion="4.0" DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <PropertyGroup>
-    <Configuration Condition=" '$(Configuration)' == '' ">Release</Configuration>
-    <Platform Condition=" '$(Platform)' == '' ">AnyCPU</Platform>
-    <OutputType>Exe</OutputType>
-    <RootNamespace>WindowsInventoryLite</RootNamespace>
     <AssemblyName>WindowsInventoryLiteClient</AssemblyName>
-    <TargetFrameworkVersion>v3.5</TargetFrameworkVersion>
+    <TargetFrameworkVersion Condition=" '$(TargetFrameworkVersion)' == '' ">v4.0</TargetFrameworkVersion>
+    <OutputPath Condition=" '$(OutputPath)' == '' ">$(MSBuildProjectDirectory)\..\..\build\msbuild\client\</OutputPath>
+    <ClientTargetFramework Condition=" '$(TargetFrameworkVersion)' == 'v3.5' ">Net35</ClientTargetFramework>
+    <ClientTargetFramework Condition=" '$(ClientTargetFramework)' == '' ">Net40</ClientTargetFramework>
   </PropertyGroup>
-  <ItemGroup>
-    <Reference Include="System" />
-    <Reference Include="System.Core" />
-    <Reference Include="System.Management" />
-    <Reference Include="System.ServiceProcess" />
-    <Reference Include="System.Web.Extensions" />
-  </ItemGroup>
-  <ItemGroup>
-    <Compile Include="WindowsInventoryLiteClient.cs" />
-  </ItemGroup>
+  <ItemGroup><Compile Include="*.cs" /></ItemGroup>
+  <!-- Delegate to the maintained build scripts so command-line and MSBuild builds agree. -->
+  <Target Name="Build">
+    <Exec Command="powershell.exe -NoProfile -ExecutionPolicy Bypass -File &quot;$(MSBuildProjectDirectory)\..\Build-Client.ps1&quot; -OutputPath &quot;$(OutputPath)$(AssemblyName).exe&quot; -TargetFramework $(ClientTargetFramework)" />
+  </Target>
+  <Target Name="Rebuild" DependsOnTargets="Build" />
 </Project>

@@ -1086,10 +1086,31 @@
     downloadCsv('licenses-' + csvDate() + '.csv', rows);
   }
 
+  function normalizeClientReport(client) {
+    const result = { ...client };
+    const normalizeText = item => {
+      const copy = { ...item };
+      for (const field of ['computerName', 'hostname', 'domain', 'clientVersion', 'name', 'version', 'publisher', 'model', 'type', 'manufacturer', 'partNumber', 'prettyName']) {
+        if (copy[field] != null && typeof copy[field] !== 'string') copy[field] = '';
+      }
+      return copy;
+    };
+    for (const field of ['software', 'services', 'ramModules', 'disks', 'licenses', 'wsusMissingUpdates']) {
+      result[field] = Array.isArray(client[field])
+        ? client[field].filter(item => item && typeof item === 'object' && !Array.isArray(item)).map(normalizeText) : [];
+    }
+    result.ipAddresses = Array.isArray(client.ipAddresses) ? client.ipAddresses.filter(item => typeof item === 'string') : [];
+    for (const field of ['os', 'cpu', 'office', 'activation']) {
+      if (!result[field] || typeof result[field] !== 'object' || Array.isArray(result[field])) result[field] = {};
+      result[field] = normalizeText(result[field]);
+    }
+    return normalizeText(result);
+  }
+
   function getClientSoftware(client) {
     const seen = new Set();
     const result = [];
-    (client.software || []).forEach(item => {
+    (Array.isArray(client.software) ? client.software : []).filter(item => item && typeof item === 'object').forEach(item => {
       const key = softwareKey(item);
       if (!seen.has(key)) {
         seen.add(key);
@@ -5268,7 +5289,7 @@
   // inferred from the client's own report body. Both Windows and Linux
   // reports round-trip through an untyped dictionary server-side (see
   // ReceiveInventory/ReceiveLinuxInventory in WindowsInventoryLiteServer.cs)
-  // with no schema enforcement, so a self-reported computerName is not a
+  // with optional field validation, so a self-reported computerName is not a
   // safe platform discriminator: this label decides which REST endpoint a
   // row's Delete button and Description editor target
   // (renderClientsTable), so inferring it from attacker-controllable data
@@ -5284,8 +5305,9 @@
   // Called at every state.clients/state.linuxClients assignment site so
   // clientPlatformLabel never has to guess from client-reported fields.
   function stampClientPlatform(clients, platform) {
-    clients.forEach(client => { client.platform = platform; });
-    return clients;
+    return (Array.isArray(clients) ? clients : [])
+      .filter(client => client && typeof client === 'object' && !Array.isArray(client))
+      .map(client => Object.assign(normalizeClientReport(client), { platform }));
   }
 
   // Per-client dedupe key inside a hardware group. Platform-prefixed so a
@@ -7563,7 +7585,7 @@
   // site. Keep this list in sync with what that test file actually needs -
   // it is not meant to become a general-purpose export of the whole app.
   if (typeof module !== 'undefined' && module.exports) {
-    module.exports = {
+    module.exports = { normalizeClientReport, getClientSoftware, stampClientPlatform,
       text, formatDateTime, formatInstallDate, escapeHtml, escapeHtmlOrEmpty,
       isStale, safeId, versionSortKey, formatFileSize, applySort, paginate
     };

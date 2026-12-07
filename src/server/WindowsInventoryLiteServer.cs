@@ -24,7 +24,7 @@ namespace WindowsInventoryLite
     internal sealed class Program
     {
         private const string ServiceName = "WindowsInventoryLite";
-        internal const string ProductVersion = "1.0.8";
+        internal const string ProductVersion = "1.0.10";
 
         private static int Main(string[] args)
         {
@@ -1366,7 +1366,7 @@ namespace WindowsInventoryLite
         }
     }
 
-    internal sealed class InventoryServer
+    internal sealed partial class InventoryServer
     {
         private readonly ServerOptions options;
 
@@ -1397,11 +1397,13 @@ namespace WindowsInventoryLite
         // lockout counter.
         private readonly object ingestionRejectionLogLock = new object();
         private readonly List<IngestionRejectionEntry> ingestionRejectionLog = new List<IngestionRejectionEntry>();
+        private bool ingestionRejectionLogNeedsRewrite;
         // Software-job attempt-history log (see SoftwareJobAttempt /
         // RecordSoftwareJobAttempt) - same persisted .jsonl
         // append-with-amortized-prune shape as ingestionRejectionLog above.
         private readonly object softwareJobAttemptLogLock = new object();
         private readonly List<SoftwareJobAttempt> softwareJobAttemptLog = new List<SoftwareJobAttempt>();
+        private bool softwareJobAttemptLogNeedsRewrite;
         // IP -> resolved PTR hostname, or null for "resolution attempted,
         // no result" (still cached, so a non-resolving IP is never
         // retried). Cleared entirely (not partially evicted) if it exceeds
@@ -2116,8 +2118,8 @@ namespace WindowsInventoryLite
                             // next sweep tick.
                             continue;
                         }
-                        ApplyAdSyncFields(current, adFields);
-                        File.WriteAllText(file, serializer.Serialize(current), new UTF8Encoding(false));
+                        ApplyAdSyncFields(current, SelectCurrentAdFields(adFields, current));
+                        WriteReportAtomically(file, serializer.Serialize(current));
                     }
                 }
                 catch
@@ -3222,6 +3224,11 @@ namespace WindowsInventoryLite
                         SendText(stream, "Not found", "text/plain; charset=utf-8", 404);
                     }
                 }
+                catch (RequestParseException ex)
+                {
+                    try { SendJsonError(stream, ex.Message, 400); }
+                    catch { }
+                }
                 catch (Exception ex)
                 {
                     try
@@ -3483,6 +3490,13 @@ namespace WindowsInventoryLite
                 return;
             }
 
+            string shapeError;
+            if (!ValidateInventoryShape(inventory, out shapeError))
+            {
+                SendJsonError(stream, shapeError, 400);
+                return;
+            }
+
             string computerName = NormalizeReportIdentifier(inventory.ContainsKey("computerName") ? Convert.ToString(inventory["computerName"]) : null);
             if (IsReportIdentifierTooLong(computerName))
             {
@@ -3513,13 +3527,13 @@ namespace WindowsInventoryLite
             }
             AdSyncFields adFields = ComputeAdSyncFields(computerName, previous);
             bool newlyReportedUsbStorage = inventory.ContainsKey("hasUsbStorage") && Convert.ToBoolean(inventory["hasUsbStorage"]);
-            bool stickyUsbStorage = ComputeStickyUsbStorage(previous, newlyReportedUsbStorage);
             WarnIfReportFilenameCollidesWithADifferentComputer(options, computerName, previous, path);
 
             lock (reportFileLock)
             {
-                ApplyAdSyncFields(inventory, adFields);
-                inventory["hasUsbStorage"] = stickyUsbStorage;
+                previous = ReadReportSnapshot(path);
+                ApplyAdSyncFields(inventory, SelectCurrentAdFields(adFields, previous));
+                inventory["hasUsbStorage"] = ComputeStickyUsbStorage(previous, newlyReportedUsbStorage);
                 // wsusMissingUpdates/wsusScannedCabHash/wsusScanAt/wuServiceUnavailable
                 // are written by the separate, far less frequent WSUS-scan endpoint
                 // (ReceiveWsusScanResults, every ~6h) - never part of the client's own
@@ -3536,8 +3550,8 @@ namespace WindowsInventoryLite
                     }
                 }
                 EncryptInventoryLicenseKeys(inventory, options);
-                // previous (loaded above, before the lock) still holds the
-                // OLD report's own lastIngestSourceIp at this point -
+                // The fresh snapshot read under the lock still holds the
+                // preceding report's lastIngestSourceIp at this point -
                 // inventory has not been written yet, so this is the last
                 // chance to compare against it before it is overwritten
                 // below. previous is already null-tolerant (a missing or
@@ -3553,7 +3567,7 @@ namespace WindowsInventoryLite
                 }
 
                 string json = serializer.Serialize(inventory);
-                File.WriteAllText(path, json, new UTF8Encoding(false));
+                WriteReportAtomically(path, json);
             }
             DebugLogger.Log(options, "Client", "Inventory report accepted from '" + DebugLogger.SanitizeForLog(computerName) + "'");
             Dictionary<string, object> ackResponse = new Dictionary<string, object>();
@@ -4123,7 +4137,7 @@ namespace WindowsInventoryLite
                 }
 
                 report["wsusMissingUpdates"] = kept;
-                File.WriteAllText(path, serializer.Serialize(report), new UTF8Encoding(false));
+                WriteReportAtomically(path, serializer.Serialize(report));
             }
         }
 
@@ -4554,7 +4568,7 @@ namespace WindowsInventoryLite
                 report["wsusScannedCabHash"] = cabHash;
                 report["wsusScanAt"] = DateTime.UtcNow.ToString("o");
                 report["wuServiceUnavailable"] = !wuServiceAvailable;
-                File.WriteAllText(path, serializer.Serialize(report), new UTF8Encoding(false));
+                WriteReportAtomically(path, serializer.Serialize(report));
             }
             // Own lock, taken after reportFileLock has already been
             // released above - never nested with it (see forceWsusRescanLock's
@@ -4766,7 +4780,7 @@ namespace WindowsInventoryLite
 
                 licenses.RemoveAt(index);
                 report["licenses"] = licenses;
-                File.WriteAllText(path, serializer.Serialize(report), Encoding.UTF8);
+                WriteReportAtomically(path, serializer.Serialize(report));
             }
             SendJson(stream, "{\"status\":\"deleted\"}");
         }
@@ -5031,6 +5045,7 @@ namespace WindowsInventoryLite
         private sealed class AdSyncFields
         {
             public bool Applicable;
+            public bool Refreshed;
             public object Description;
             public object Status;
             public object SyncedAt;
@@ -5119,11 +5134,12 @@ namespace WindowsInventoryLite
             {
                 Interlocked.Decrement(ref adLookupsInFlight);
             }
+            fields.Refreshed = true;
             fields.Description = result.Description;
             fields.Status = result.Status;
             if (result.Status != "error")
             {
-                fields.SyncedAt = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ");
+                fields.SyncedAt = DateTime.UtcNow.ToString("o");
             }
             else if (previous != null && previous.ContainsKey("adSyncedAt"))
             {
@@ -5269,7 +5285,7 @@ namespace WindowsInventoryLite
                     return;
                 }
                 report["adDescription"] = description;
-                File.WriteAllText(path, serializer.Serialize(report), new UTF8Encoding(false));
+                WriteReportAtomically(path, serializer.Serialize(report));
             }
 
             Dictionary<string, object> response = new Dictionary<string, object>();
@@ -5349,6 +5365,13 @@ namespace WindowsInventoryLite
                 return;
             }
 
+            string shapeError;
+            if (!ValidateInventoryShape(inventory, out shapeError))
+            {
+                SendJsonError(stream, shapeError, 400);
+                return;
+            }
+
             string hostname = NormalizeReportIdentifier(inventory.ContainsKey("hostname") ? Convert.ToString(inventory["hostname"]) : null);
             if (IsReportIdentifierTooLong(hostname))
             {
@@ -5379,7 +5402,8 @@ namespace WindowsInventoryLite
 
             lock (reportFileLock)
             {
-                ApplyAdSyncFields(inventory, adFields);
+                previous = ReadReportSnapshot(path);
+                ApplyAdSyncFields(inventory, SelectCurrentAdFields(adFields, previous));
                 // Same previous-report comparison as ReceiveInventory - see
                 // its own comment for why previous (loaded above, before
                 // the lock) is safe to read here even when the existing
@@ -5393,7 +5417,7 @@ namespace WindowsInventoryLite
                 }
 
                 string json = serializer.Serialize(inventory);
-                File.WriteAllText(path, json, new UTF8Encoding(false));
+                WriteReportAtomically(path, json);
             }
             DebugLogger.Log(options, "Client", "Linux inventory report accepted from '" + DebugLogger.SanitizeForLog(hostname) + "'");
 
@@ -5510,7 +5534,7 @@ namespace WindowsInventoryLite
                 Dictionary<string, object> merged = MergeServiceStatus(existingReport, activeUnits, collectedAt);
 
                 string json = serializer.Serialize(merged);
-                File.WriteAllText(path, json, new UTF8Encoding(false));
+                WriteReportAtomically(path, json);
             }
 
             DebugLogger.Log(options, "Client", "Linux service-status report accepted from '" + DebugLogger.SanitizeForLog(hostname) + "'");
@@ -7629,7 +7653,7 @@ namespace WindowsInventoryLite
                 // so it disappears the instant a genuine report lands. No
                 // separate "clear" step is needed.
                 report["lastInstalledAtUtc"] = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ");
-                File.WriteAllText(path, serializer.Serialize(report), new UTF8Encoding(false));
+                WriteReportAtomically(path, serializer.Serialize(report));
             }
         }
 
@@ -7890,13 +7914,6 @@ namespace WindowsInventoryLite
         // Constraints at the top of this plan / spec decision 1).
         private void RecordIngestionRejection(RequestContext request, string endpoint, string reason)
         {
-            // HandleClient never actually sets RemoteAddress to null for an
-            // unresolvable peer - it uses the IPAddress.None sentinel
-            // instead. The null check alone let an unresolvable peer's
-            // rejection through and get logged with sourceIp
-            // "255.255.255.255" rather than being skipped as intended; the
-            // null check is kept only as a safety net for direct callers
-            // (e.g. self-tests) that never set RemoteAddress at all.
             if (request.RemoteAddress == null || request.RemoteAddress.Equals(IPAddress.None))
             {
                 return;
@@ -7908,57 +7925,15 @@ namespace WindowsInventoryLite
             entry.Endpoint = endpoint;
             entry.Reason = reason;
 
-            JavaScriptSerializer serializer = CreateJsonSerializer();
-            Dictionary<string, object> line = new Dictionary<string, object>();
-            line["timestampUtc"] = entry.TimestampUtc.ToString("yyyy-MM-ddTHH:mm:ss.fffZ");
-            line["sourceIp"] = entry.SourceIp;
-            line["endpoint"] = entry.Endpoint;
-            line["reason"] = entry.Reason;
-
             try
             {
                 lock (ingestionRejectionLogLock)
                 {
                     ingestionRejectionLog.Add(entry);
-
-                    string path = GetIngestionRejectionLogPath();
-                    string directory = Path.GetDirectoryName(path);
-                    if (!String.IsNullOrEmpty(directory) && !Directory.Exists(directory))
-                    {
-                        Directory.CreateDirectory(directory);
-                    }
-                    File.AppendAllText(path, serializer.Serialize(line) + Environment.NewLine, new UTF8Encoding(false));
-
-                    // Amortize the prune+rewrite cost. Once the log is at
-                    // maxEntries, pruning removes exactly one entry per
-                    // call, which would otherwise force a full
-                    // serialize-and-rewrite of the whole file on every
-                    // single rejection - an attacker sending one request
-                    // per rewrite gets up to maxEntries-times the write
-                    // cost for free (see Important Fix 1 in the final
-                    // review). Letting the in-memory list grow past
-                    // maxEntries by a slack margin before paying for the
-                    // expensive prune+rewrite path turns this into roughly
-                    // one full rewrite per slack-sized batch of new
-                    // rejections instead of one per rejection.
-                    //
-                    // Gating day-based retention behind that SAME count-based
-                    // check breaks continuous enforcement: a fleet whose
-                    // rejection volume never crosses maxEntries+slack would
-                    // then keep every entry indefinitely at runtime,
-                    // regardless of IngestionRejectionLogRetentionDays (see
-                    // Important Fix 1 in the re-review of the fix above).
-                    // ingestionRejectionLog is chronological, oldest-first
-                    // (see PruneIngestionRejectionEntries), so index 0 is
-                    // always the oldest entry - checking whether just that
-                    // one entry has aged out is an O(1) stand-in for what the
-                    // O(n) prune pass would otherwise have to discover. This
-                    // lets the prune+rewrite fire either when the count is
-                    // genuinely oversized OR the oldest entry is genuinely
-                    // too old, without reintroducing a rewrite-per-rejection.
+                    // Bound retained objects before any disk operation can fail.
+                    // Keep the existing slack to amortize successful rewrites.
                     int slack = Math.Max(options.IngestionRejectionLogMaxEntries / 10, 50);
-                    bool oldestEntryAgedOut = ingestionRejectionLog.Count > 0
-                        && ingestionRejectionLog[0].TimestampUtc < DateTime.UtcNow.AddDays(-options.IngestionRejectionLogRetentionDays);
+                    bool oldestEntryAgedOut = ingestionRejectionLog[0].TimestampUtc < DateTime.UtcNow.AddDays(-options.IngestionRejectionLogRetentionDays);
                     if (ingestionRejectionLog.Count > options.IngestionRejectionLogMaxEntries + slack || oldestEntryAgedOut)
                     {
                         List<IngestionRejectionEntry> pruned = PruneIngestionRejectionEntries(ingestionRejectionLog, DateTime.UtcNow, options.IngestionRejectionLogRetentionDays, options.IngestionRejectionLogMaxEntries);
@@ -7966,25 +7941,42 @@ namespace WindowsInventoryLite
                         {
                             ingestionRejectionLog.Clear();
                             ingestionRejectionLog.AddRange(pruned);
+                            ingestionRejectionLogNeedsRewrite = true;
+                        }
+                    }
+
+                    try
+                    {
+                        if (ingestionRejectionLogNeedsRewrite)
+                        {
                             RewriteIngestionRejectionLogFileLocked();
                         }
+                        else
+                        {
+                            JavaScriptSerializer serializer = CreateJsonSerializer();
+                            Dictionary<string, object> line = new Dictionary<string, object>();
+                            line["timestampUtc"] = entry.TimestampUtc.ToString("yyyy-MM-ddTHH:mm:ss.fffZ");
+                            line["sourceIp"] = entry.SourceIp;
+                            line["endpoint"] = entry.Endpoint;
+                            line["reason"] = entry.Reason;
+                            string path = GetIngestionRejectionLogPath();
+                            Directory.CreateDirectory(Path.GetDirectoryName(path));
+                            File.AppendAllText(path, serializer.Serialize(line) + Environment.NewLine, new UTF8Encoding(false));
+                        }
+                        ingestionRejectionLogNeedsRewrite = false;
+                    }
+                    catch
+                    {
+                        // Recover missing or partially written rows on the next
+                        // successful write, using only the retained snapshot.
+                        ingestionRejectionLogNeedsRewrite = true;
+                        throw;
                     }
                 }
             }
             catch (Exception ex)
             {
-                // Every other diagnostic write in this file (and
-                // DebugLogger.Log itself, called right after this method at
-                // each of the 3 rejection call sites) never throws. Disk
-                // I/O here (full disk, ACL drift, a sharing violation) must
-                // not propagate out through ReceiveInventory/
-                // ReceiveLinuxInventory/the Linux service-status handler
-                // into HandleClient's catch block, which would turn an
-                // expected 401 into a 500 plus a stack trace written to the
-                // Windows Event Log - on an unauthenticated endpoint, so
-                // attacker-triggerable (see Important Fix 2 in the final
-                // review). Logging this failure must not itself risk
-                // changing the 401 response the caller already sent.
+                // Diagnostic persistence must not change the caller's response.
                 DebugLogger.Log(options, "Error", "RecordIngestionRejection failed to persist a rejected ingestion attempt: " + ex.Message);
             }
 
@@ -8171,24 +8163,14 @@ namespace WindowsInventoryLite
 
         private void RecordSoftwareJobAttempt(SoftwareJobAttempt entry)
         {
-            JavaScriptSerializer serializer = CreateJsonSerializer();
             try
             {
                 lock (softwareJobAttemptLogLock)
                 {
                     softwareJobAttemptLog.Add(entry);
-
-                    string path = GetSoftwareJobAttemptLogPath();
-                    string directory = Path.GetDirectoryName(path);
-                    if (!String.IsNullOrEmpty(directory) && !Directory.Exists(directory))
-                    {
-                        Directory.CreateDirectory(directory);
-                    }
-                    File.AppendAllText(path, serializer.Serialize(entry.ToDictionary()) + Environment.NewLine, new UTF8Encoding(false));
-
+                    // Retention also applies when the log directory is unavailable.
                     int slack = Math.Max(options.SoftwareJobAttemptLogMaxEntries / 10, 50);
-                    bool oldestEntryAgedOut = softwareJobAttemptLog.Count > 0
-                        && softwareJobAttemptLog[0].TimestampUtc < DateTime.UtcNow.AddDays(-options.SoftwareJobAttemptLogRetentionDays);
+                    bool oldestEntryAgedOut = softwareJobAttemptLog[0].TimestampUtc < DateTime.UtcNow.AddDays(-options.SoftwareJobAttemptLogRetentionDays);
                     if (softwareJobAttemptLog.Count > options.SoftwareJobAttemptLogMaxEntries + slack || oldestEntryAgedOut)
                     {
                         List<SoftwareJobAttempt> pruned = PruneSoftwareJobAttempts(softwareJobAttemptLog, DateTime.UtcNow, options.SoftwareJobAttemptLogRetentionDays, options.SoftwareJobAttemptLogMaxEntries);
@@ -8196,31 +8178,33 @@ namespace WindowsInventoryLite
                         {
                             softwareJobAttemptLog.Clear();
                             softwareJobAttemptLog.AddRange(pruned);
-                            List<Dictionary<string, object>> serializable = new List<Dictionary<string, object>>();
-                            foreach (SoftwareJobAttempt attempt in softwareJobAttemptLog)
-                            {
-                                serializable.Add(attempt.ToDictionary());
-                            }
-                            StringBuilder rewritten = new StringBuilder();
-                            foreach (Dictionary<string, object> record in serializable)
-                            {
-                                rewritten.Append(serializer.Serialize(record));
-                                rewritten.Append(Environment.NewLine);
-                            }
-                            File.WriteAllText(path, rewritten.ToString(), new UTF8Encoding(false));
+                            softwareJobAttemptLogNeedsRewrite = true;
                         }
+                    }
+
+                    try
+                    {
+                        if (softwareJobAttemptLogNeedsRewrite)
+                        {
+                            RewriteSoftwareJobAttemptLogFileLocked();
+                        }
+                        else
+                        {
+                            string path = GetSoftwareJobAttemptLogPath();
+                            Directory.CreateDirectory(Path.GetDirectoryName(path));
+                            File.AppendAllText(path, CreateJsonSerializer().Serialize(entry.ToDictionary()) + Environment.NewLine, new UTF8Encoding(false));
+                        }
+                        softwareJobAttemptLogNeedsRewrite = false;
+                    }
+                    catch
+                    {
+                        softwareJobAttemptLogNeedsRewrite = true;
+                        throw;
                     }
                 }
             }
             catch (Exception ex)
             {
-                // Same reasoning as RecordIngestionRejection's own try/catch:
-                // disk I/O here (full disk, ACL drift, a sharing violation)
-                // must not propagate out through ReceiveSoftwareJobResults
-                // and turn an otherwise-successful ingestion into a 500 plus
-                // a stack trace in the Windows Event Log. Recording an
-                // attempt is a best-effort diagnostic write, not something
-                // the caller's success response should depend on.
                 DebugLogger.Log(options, "Error", "RecordSoftwareJobAttempt failed to persist a software job attempt: " + ex.Message);
             }
         }
@@ -8238,13 +8222,7 @@ namespace WindowsInventoryLite
             SendClearedResponse(stream, clearedCount);
         }
 
-        // Caller must already hold softwareJobAttemptLogLock. Originally
-        // called only from LoadSoftwareJobAttemptLogFromDisk's startup
-        // prune pass - RecordSoftwareJobAttempt above does its own inline
-        // rewrite when its own prune pass trips - but ClearSoftwareJobAttemptLog
-        // above now also calls this unconditionally (with an
-        // already-emptied list) as its own rewrite step. Mirrors
-        // RewriteIngestionRejectionLogFileLocked.
+        // Caller must already hold softwareJobAttemptLogLock.
         private void RewriteSoftwareJobAttemptLogFileLocked()
         {
             JavaScriptSerializer serializer = CreateJsonSerializer();
@@ -10253,99 +10231,6 @@ namespace WindowsInventoryLite
             return serializer.Serialize(index);
         }
 
-        private static RequestContext ReadRequest(Stream stream)
-        {
-            const int MaxHeaderBytes = 65536;
-            const int MaxBodyBytes = 16 * 1024 * 1024;
-
-            MemoryStream buffer = new MemoryStream();
-            byte[] temp = new byte[4096];
-            int headerEnd = -1;
-            int scanOffset = 0;
-
-            while (headerEnd < 0)
-            {
-                if (buffer.Length >= MaxHeaderBytes)
-                {
-                    throw new InvalidOperationException("Request headers exceed the 64 KB size limit.");
-                }
-
-                int read = stream.Read(temp, 0, temp.Length);
-                if (read <= 0)
-                {
-                    break;
-                }
-
-                buffer.Write(temp, 0, read);
-                int bufLen = (int)buffer.Length;
-                headerEnd = FindHeaderEnd(buffer.GetBuffer(), bufLen, scanOffset);
-                scanOffset = Math.Max(0, bufLen - 3);
-            }
-
-            // The loop above exits either because headers were found (headerEnd >= 0)
-            // or because the peer closed first (read <= 0). In the second case
-            // headerEnd is still -1, and Encoding.ASCII.GetString(raw, 0, -1) below
-            // throws ArgumentOutOfRangeException - reachable by a bare port scan or
-            // health probe, and an unauthenticated path to a full stack trace in the
-            // Windows Event Log. Fail the same clean way the size limits above do.
-            if (headerEnd < 0)
-            {
-                throw new InvalidOperationException("Connection closed before the request headers were complete.");
-            }
-
-            byte[] raw = buffer.ToArray();
-            string headerText = Encoding.ASCII.GetString(raw, 0, headerEnd);
-            string[] lines = headerText.Split(new string[] { "\r\n" }, StringSplitOptions.None);
-            string[] firstLine = lines[0].Split(' ');
-
-            RequestContext request = new RequestContext();
-            request.Method = firstLine.Length > 0 ? firstLine[0].ToUpperInvariant() : "";
-            request.Path = firstLine.Length > 1 ? firstLine[1] : "/";
-            request.Headers = new Dictionary<string, string>();
-
-            for (int i = 1; i < lines.Length; i++)
-            {
-                int separator = lines[i].IndexOf(':');
-                if (separator > 0)
-                {
-                    request.Headers[lines[i].Substring(0, separator).Trim().ToLowerInvariant()] = lines[i].Substring(separator + 1).Trim();
-                }
-            }
-
-            int contentLength = 0;
-            if (request.Headers.ContainsKey("content-length"))
-            {
-                int parsed;
-                Int32.TryParse(request.Headers["content-length"], out parsed);
-                contentLength = parsed;
-            }
-
-            if (contentLength > MaxBodyBytes)
-            {
-                throw new InvalidOperationException("Request body exceeds the 16 MB size limit.");
-            }
-
-            int bodyOffset = headerEnd + 4;
-            MemoryStream body = new MemoryStream();
-            if (raw.Length > bodyOffset)
-            {
-                body.Write(raw, bodyOffset, raw.Length - bodyOffset);
-            }
-
-            while (body.Length < contentLength)
-            {
-                int read = stream.Read(temp, 0, Math.Min(temp.Length, contentLength - (int)body.Length));
-                if (read <= 0)
-                {
-                    break;
-                }
-                body.Write(temp, 0, read);
-            }
-
-            request.Body = Encoding.UTF8.GetString(body.ToArray());
-            return request;
-        }
-
         private static int FindHeaderEnd(byte[] data, int length, int startIndex)
         {
             for (int i = startIndex; i < length - 3; i++)
@@ -11487,8 +11372,10 @@ document.getElementById('loginForm').addEventListener('submit', function (event)
                 return;
             }
 
-            byte[] cabBytes = File.ReadAllBytes(cabPath);
-            SendBytes(stream, cabBytes, "application/octet-stream", "wsusscn2.cab");
+            using (FileStream cabStream = File.OpenRead(cabPath))
+            {
+                SendFileStream(stream, "application/octet-stream", "wsusscn2.cab", cabStream, cabStream.Length);
+            }
         }
 
         private void SendLinuxClientPackageStatus(Stream stream)
@@ -12573,65 +12460,34 @@ document.getElementById('loginForm').addEventListener('submit', function (event)
 
         private byte[] DownloadBytesFromUrl(string url, int timeoutMs, Action<long, long> onProgress)
         {
-            HttpWebRequest request = (HttpWebRequest)WebRequest.Create(url);
-            if (url.StartsWith("https:", StringComparison.OrdinalIgnoreCase))
-            {
-                ServicePointManager.SecurityProtocol |= (SecurityProtocolType)3072;
-            }
-            request.Timeout = timeoutMs;
-            request.ReadWriteTimeout = timeoutMs;
-            // IsAllowedWsusDownloadUrl's caller-side host allowlist only ever
-            // validates this one, original URL - HttpWebRequest's own default
-            // (AllowAutoRedirect = true) would otherwise transparently follow
-            // a 3xx response to ANY host, including an internal/private
-            // address, without that host ever passing the allowlist. This is
-            // the real residual bypass of the SSRF fix the allowlist exists
-            // for, not a hypothetical one - a response from an allowed host
-            // that issues a redirect is exactly the shape of request this
-            // method cannot tell apart from a legitimate one otherwise. With
-            // AllowAutoRedirect off, a 3xx response is returned here (not
-            // thrown, unlike a 4xx/5xx) and explicitly rejected below instead
-            // of its body ever being read.
-            request.AllowAutoRedirect = false;
-            IWebProxy proxy = BuildOutboundProxy();
-            if (proxy != null)
-            {
-                request.Proxy = proxy;
-            }
-            using (HttpWebResponse response = (HttpWebResponse)request.GetResponse())
-            {
-                int statusCode = (int)response.StatusCode;
-                if (statusCode >= 300 && statusCode < 400)
-                {
-                    throw new InvalidOperationException("Server responded with a redirect (" + statusCode + ") instead of the file - refusing to follow it to an unvalidated host.");
-                }
+            return DownloadBytesFromUrlCore(url, timeoutMs, onProgress, false);
+        }
 
-                using (Stream responseStream = response.GetResponseStream())
-                using (MemoryStream memoryStream = new MemoryStream())
+        private byte[] DownloadBytesFromUrlCore(string url, int timeoutMs, Action<long, long> onProgress, bool allowCabRedirects)
+        {
+            using (HttpWebResponse response = OpenDownloadResponse(url, timeoutMs, allowCabRedirects))
+            using (Stream responseStream = response.GetResponseStream())
+            using (MemoryStream memoryStream = new MemoryStream())
+            {
+                long totalBytes = response.ContentLength;
+                byte[] buffer = new byte[81920];
+                long bytesRead = 0;
+                int read;
+                while ((read = responseStream.Read(buffer, 0, buffer.Length)) > 0)
                 {
-                    long totalBytes = response.ContentLength;
-                    byte[] buffer = new byte[81920];
-                    long bytesRead = 0;
-                    int read;
-                    while ((read = responseStream.Read(buffer, 0, buffer.Length)) > 0)
-                    {
-                        bytesRead += read;
-                        if (bytesRead > MaxDownloadBytes)
-                        {
-                            throw new InvalidOperationException("Download exceeded the maximum allowed size of " + MaxDownloadBytes + " bytes.");
-                        }
-                        memoryStream.Write(buffer, 0, read);
-                        onProgress(bytesRead, totalBytes);
-                    }
-                    return memoryStream.ToArray();
+                    bytesRead += read;
+                    if (bytesRead > MaxDownloadBytes) throw new InvalidOperationException("Download exceeded the maximum allowed size of " + MaxDownloadBytes + " bytes.");
+                    memoryStream.Write(buffer, 0, read);
+                    onProgress(bytesRead, totalBytes);
                 }
+                return memoryStream.ToArray();
             }
         }
 
         private byte[] DownloadWsusCabBytesFromMicrosoft()
         {
             const string url = "https://go.microsoft.com/fwlink/?LinkID=74689";
-            return DownloadBytesFromUrl(url, 300000, UpdateWsusCabDownloadProgress);
+            return DownloadBytesFromUrlCore(url, 300000, UpdateWsusCabDownloadProgress, true);
         }
 
         private void WriteWsusCabBytes(byte[] bytes)
@@ -18962,6 +18818,10 @@ document.getElementById('loginForm').addEventListener('submit', function (event)
             allPassed &= SelfTestCheck(output, "GET /api/v1/windows-updates/cab-status exposes downloadBytesReceived/downloadTotalBytes while a cab download is in progress, omits them otherwise", TestSendWsusCabStatusExposesDownloadProgressWhileInProgress);
             allPassed &= SelfTestCheck(output, "GET /api/v1/client/wsus-cab-download requires a valid ingestion token unconditionally, rejects with 401 when missing/wrong", TestDownloadWsusCabRejectsWithoutValidToken);
             allPassed &= SelfTestCheck(output, "GET /api/v1/client/wsus-cab-download streams the real cab bytes on success, 404s when the file does not exist", TestDownloadWsusCabStreamsRealBytesOrReturns404);
+            allPassed &= SelfTestCheck(output, "CAB download preserves bytes and limits body writes to 80 KiB", TestCabDownloadUsesBoundedChunks);
+            allPassed &= SelfTestCheck(output, "CAB download closes its file when response writing fails", TestCabDownloadClosesFileAfterWriteFailure);
+            allPassed &= SelfTestCheck(output, "Ingestion log stays bounded during disk failure and recovers retained rows", TestIngestionLogRetentionDuringWriteFailure);
+            allPassed &= SelfTestCheck(output, "Software attempt log stays bounded during disk failure and recovers retained rows", TestSoftwareLogRetentionDuringWriteFailure);
             allPassed &= SelfTestCheck(output, "POST /api/v1/client/wsus-scan-results requires a valid ingestion token unconditionally", TestReceiveWsusScanResultsRejectsWithoutValidToken);
             allPassed &= SelfTestCheck(output, "POST /api/v1/client/wsus-scan-results writes wsusMissingUpdates/wsusScannedCabHash/wsusScanAt onto the real stored report and preserves other pre-existing fields", TestReceiveWsusScanResultsWritesFieldsOntoExistingReportAndPreservesOtherFields);
             allPassed &= SelfTestCheck(output, "POST /api/v1/client/wsus-scan-results with wuServiceAvailable=false still writes wuServiceUnavailable=true and an empty missing-updates list", TestReceiveWsusScanResultsRecordsServiceUnavailableFlag);
@@ -19029,6 +18889,11 @@ document.getElementById('loginForm').addEventListener('submit', function (event)
             allPassed &= SelfTestCheck(output, "POST /api/v1/windows-updates/{id}/download-now rejects with 400 when the stored downloadUrl's host is not an allowed Microsoft update domain", TestTriggerWsusKbDownloadNowRejectsDisallowedDownloadUrl);
             allPassed &= SelfTestCheck(output, "The per-KB download in-progress guard is scoped per entry id, not shared globally", TestWsusKbDownloadInProgressGuardIsPerEntryId);
             allPassed &= SelfTestCheck(output, "Per-KB download progress is scoped to its own entry id and gone after release", TestWsusKbDownloadProgressIsPerEntryIdAndClearsOnRelease);
+            allPassed &= SelfTestCheck(output, "Concurrent ingestion preserves newer AD, WSUS and sticky USB fields", TestInventoryMergeUsesCurrentReport);
+            allPassed &= SelfTestCheck(output, "Strict HTTP framing rejects incomplete and ambiguous bodies", TestStrictHttpFraming);
+            allPassed &= SelfTestCheck(output, "CAB redirects stay on Microsoft HTTPS hosts and have a finite limit", TestCabRedirectValidation);
+            allPassed &= SelfTestCheck(output, "Inventory schema rejects malformed collections and accepts legacy reports", TestInventoryShapeValidation);
+            allPassed &= SelfTestCheck(output, "Report replacement is atomic and leaves no temporary file", TestAtomicReportReplacement);
             return allPassed;
         }
 
@@ -33864,7 +33729,7 @@ document.getElementById('loginForm').addEventListener('submit', function (event)
                 // A pre-existing line with no "status"/"attemptId"/"eventLogEntries"
                 // keys at all - exactly what this feature's own earlier log
                 // lines look like before this plan shipped.
-                string legacyLine = "{\"timestampUtc\":\"2026-09-01T00:00:00Z\",\"computerName\":\"OLD-PC\",\"catalogType\":\"windowsUpdate\",\"entryId\":\"old-entry\",\"entryName\":\"Old Entry\",\"success\":true,\"exitCode\":0,\"errorMessage\":null}";
+                string legacyLine = "{\"timestampUtc\":\"" + DateTime.UtcNow.ToString("o") + "\",\"computerName\":\"OLD-PC\",\"catalogType\":\"windowsUpdate\",\"entryId\":\"old-entry\",\"entryName\":\"Old Entry\",\"success\":true,\"exitCode\":0,\"errorMessage\":null}";
                 File.WriteAllText(logPath, legacyLine + Environment.NewLine, new UTF8Encoding(false));
 
                 InventoryServer server = new InventoryServer(options);
@@ -34228,6 +34093,9 @@ document.getElementById('loginForm').addEventListener('submit', function (event)
                 {
                     server.ReceiveSoftwareJobResults(stream, firstResultRequest);
                 }
+
+                // Give the prior result a distinct timestamp without relying on clock resolution.
+                server.softwareJobAttemptLog[1].TimestampUtc = DateTime.UtcNow.AddSeconds(-1);
 
                 RequestContext secondStartRequest = new RequestContext();
                 secondStartRequest.Method = "POST";

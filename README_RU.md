@@ -1,18 +1,20 @@
 # Windows Inventory Lite
 
+[![Release](https://img.shields.io/github/v/release/didimozg/windows-inventory-lite?display_name=tag)](https://github.com/didimozg/windows-inventory-lite/releases)
+[![CI](https://github.com/didimozg/windows-inventory-lite/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/didimozg/windows-inventory-lite/actions/workflows/ci.yml)
+[![License](https://img.shields.io/github/license/didimozg/windows-inventory-lite)](./LICENSE)
+
 > Проект сделан под личные потребности автора. Идея и контроль - автора. Реализация - ИИ Claude (Anthropic).
 
 ![Windows Inventory Lite](./docs/images/logo.png)
 
-[![Release](https://img.shields.io/github/v/release/didimozg/windows-inventory-lite?display_name=tag)](https://github.com/didimozg/windows-inventory-lite/releases)
-[![CI](https://github.com/didimozg/windows-inventory-lite/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/didimozg/windows-inventory-lite/actions/workflows/ci.yml)
-[![License](https://img.shields.io/github/license/didimozg/windows-inventory-lite)](./LICENSE)
+Сервер **1.0.10** исправляет сохранение отчётов, загрузку CAB и обработку HTTP. Windows-клиент **0.18.2** исправляет одновременное обновление кеша настроек. Linux-клиент остаётся **0.3.0**. Версии клиентов меняются при изменении их функциональности.
 
 ## Описание
 
 Windows Inventory Lite - легкий инструмент инвентаризации для небольших сетей на Windows и Linux, где полноценная система управления активами избыточна. Собирает данные об установленном ПО, аппаратных характеристиках, версии ОС и статусе активации Office на рабочих станциях, серверах Windows и хостах Debian/Ubuntu - всё через один web-дашборд.
 
-Клиент и сервер для Windows - небольшие самодостаточные службы на C# с целевой платформой .NET Framework 3.5, без IIS, SQL Server, Python, Node.js и NuGet-пакетов. Linux-клиент - один статический бинарник на Go, отчитывающийся по HTTPS. Windows-клиенты разворачиваются через WinRM прямо из дашборда или через сценарий запуска компьютера в GPO; Linux-клиенты - по SSH из того же дашборда.
+Сервер работает на .NET Framework 4.8; Windows-клиент имеет отдельные сборки для .NET Framework 3.5 и 4.0. Обе службы написаны на C#, без IIS, SQL Server, Python, Node.js и NuGet-пакетов. Linux-клиент - один статический бинарник на Go, отчитывающийся по HTTPS. Windows-клиенты разворачиваются через WinRM прямо из дашборда или через сценарий запуска компьютера в GPO; Linux-клиенты - по SSH из того же дашборда.
 
 ## Что умеет
 
@@ -30,38 +32,31 @@ Windows Inventory Lite - легкий инструмент инвентариз�
 ## Требования
 
 **Windows-клиент:** Windows 7/8/10/11, .NET Framework 3.5+, встроенный PowerShell.
-**Windows-сервер:** Windows Server или настольная Windows, .NET Framework 3.5+, один TCP-порт под HTTP и опционально второй под HTTPS (по умолчанию 8080/8443).
+**Windows-сервер:** Windows Server или настольная Windows, .NET Framework 4.8, один TCP-порт под HTTP и опционально второй под HTTPS (по умолчанию 8080/8443).
 **Linux-клиент:** Debian или Ubuntu, amd64.
 **Машина сборки:** Windows с компилятором C# из .NET Framework и PowerShell 5.1+; Go нужен только для пересборки Linux-клиента из исходников (иначе в репозитории уже лежит готовый бинарник).
 
 ## Быстрый старт
 
-Собрать и установить сервер:
+На сервере нужны .NET Framework 4.8 и Windows PowerShell 5.1. Откройте PowerShell от администратора:
 
 ```powershell
 .\src\Build-Server.ps1
-.\src\Install-Server.ps1 -ListenPrefix 'http://+:8080/' -OpenFirewall
+$token = Read-Host 'Ingestion token (use the same value on clients)'
+$admin = Get-Credential -UserName 'inventory-admin' -Message 'Dashboard administrator'
+.\src\Install-Server.ps1 -ListenPrefix 'http://+:8080/' -OpenFirewall -Token $token -WebUsername $admin.UserName -WebPassword $admin.GetNetworkCredential().Password
 ```
 
-Открыть дашборд по адресу `http://<сервер>:8080/`, а дальше либо запустить интерактивный мастер с пошаговым меню для любого сценария установки/удаления:
+Откройте `http://<server>:8080/` и войдите с указанными данными администратора. Перед передачей паролей через недоверенную сеть настройте HTTPS. Если при установке не указаны учётные данные дашборда, первичная настройка доступна только с самого сервера через `http://localhost:8080/`.
+
+На Windows-клиенте укажите тот же токен:
 
 ```powershell
-.\src\Install-Wizard.ps1
+$token = Read-Host 'Server ingestion token'
+.\src\Install-Client.ps1 -ServerUrl 'http://<server>:8080/api/v1/inventory' -IntervalHours 6 -Token $token
 ```
 
-либо установить один Windows-клиент напрямую:
-
-```powershell
-.\src\Install-Client.ps1 -ServerUrl 'http://<сервер>:8080/api/v1/inventory' -IntervalHours 6
-```
-
-либо развернуть Linux-клиент по SSH, используя приватный ключ RSA, Ed25519 или ECDSA в формате OpenSSH:
-
-```powershell
-.\src\Install-ClientDebianSSH.ps1 -ComputerName 192.0.2.10 -ServerUrl 'https://<сервер>/api/v1/linux/inventory' -CredentialUsername root -KeyPath C:\path\to\id_ed25519
-```
-
-Полный список параметров каждого скрипта, все ключи `server-config.json`, развёртывание через GPO и push через WinRM - в [docs/parameters-reference.md](./docs/parameters-reference.md).
+Если опустить `-Token` при установке сервера, установщик создаст его автоматически. Клиент без токена получит HTTP 401. Возьмите настроенный токен в дашборде или используйте регистрацию клиентов. Интерактивная установка и удаление доступны через `.\src\Install-Wizard.ps1`; развёртывание Linux по SSH описано в [справочнике параметров](./docs/parameters-reference.md).
 
 ## Работа с дашбордом
 
@@ -87,6 +82,7 @@ Windows Inventory Lite - легкий инструмент инвентариз�
 
 - [Справочник параметров и конфигурации](./docs/parameters-reference.md) - все параметры скриптов, ключи `server-config.json` и команды удаления.
 - [Справочник HTTP API](./docs/api-reference.md) - все эндпоинты сервера.
+- [Память сервера](./docs/server-memory.md) - потоковая передача CAB, поведение журналов при сбое диска и диагностика роста памяти; документ на английском.
 - [Модель угроз](./docs/threat-model.md) - активы, границы доверия, обязательные инварианты, известные риски, меры защиты и заметки по эксплуатации.
 - [CHANGELOG.md](./CHANGELOG.md) - полная история версий.
 
