@@ -19,7 +19,7 @@ namespace WindowsInventoryLite
     internal sealed class Program
     {
         private const string ServiceName = "WindowsInventoryLiteClient";
-        internal const string ProductVersion = "0.18.1";
+        internal const string ProductVersion = "0.18.2";
 
         private static int Main(string[] args)
         {
@@ -397,9 +397,11 @@ namespace WindowsInventoryLite
                             (hash, available, missing) => InventoryCollector.PostWsusScanResults(options.ServerUrl, options.Token, Environment.MachineName, hash, available, missing, InventoryCollector.PostJson));
                         if (wsusScannedAndReported)
                         {
-                            learnedWsusState["wsusScannedCabHash"] = wsusCabHash;
-                            learnedWsusState["wsusLastScanAtUtc"] = DateTime.UtcNow.ToString("o");
-                            wsusStateCollector.SaveLearnedState(learnedWsusState);
+                            wsusStateCollector.UpdateLearnedState(delegate(Dictionary<string, object> current)
+                            {
+                                current["wsusScannedCabHash"] = wsusCabHash;
+                                current["wsusLastScanAtUtc"] = DateTime.UtcNow.ToString("o");
+                            });
                         }
                     }
 
@@ -1124,7 +1126,7 @@ namespace WindowsInventoryLite
         }
     }
 
-    internal sealed class InventoryCollector
+    internal sealed partial class InventoryCollector
     {
         private readonly ClientOptions options;
 
@@ -2386,7 +2388,7 @@ namespace WindowsInventoryLite
                 {
                     return new ForceImmediateCheckFlags();
                 }
-                Dictionary<string, object> learned = LoadLearnedState();
+                Dictionary<string, object> learned = new Dictionary<string, object>();
                 bool learnedChanged = false;
 
                 if (response.ContainsKey("licenseKeySources") && response["licenseKeySources"] is ArrayList)
@@ -2409,7 +2411,10 @@ namespace WindowsInventoryLite
 
                 if (learnedChanged)
                 {
-                    SaveLearnedState(learned);
+                    UpdateLearnedState(delegate(Dictionary<string, object> current)
+                    {
+                        foreach (KeyValuePair<string, object> change in learned) current[change.Key] = change.Value;
+                    });
                 }
 
                 ForceImmediateCheckFlags flags = new ForceImmediateCheckFlags();
@@ -2442,59 +2447,6 @@ namespace WindowsInventoryLite
                 ? Path.GetDirectoryName(options.OutputPath)
                 : options.OutputPath;
             return Path.Combine(baseDir, "learned-config.json");
-        }
-
-        // Called once at startup, before the two Timer objects are
-        // created, so a service restart mid-overlap or after an interval
-        // change picks up the learned value instead of the original
-        // command-line-parsed one. Returns an empty (never null)
-        // dictionary if no learned state exists yet or it fails to parse
-        // - a brand-new install has never contacted the server
-        // successfully, so the command-line value is correctly the only
-        // thing to fall back on.
-        //
-        // internal rather than private: InventoryService.OnStart() (a
-        // different top-level-sibling class, not nested inside this one)
-        // needs to call this before creating its own timer/
-        // windowsUpdateCheckTimer/thirdPartySoftwareCheckTimer fields, the same cross-class reason PostJson
-        // just above is internal instead of private.
-        internal Dictionary<string, object> LoadLearnedState()
-        {
-            try
-            {
-                string path = GetLearnedStateCachePath();
-                if (!File.Exists(path))
-                {
-                    return new Dictionary<string, object>();
-                }
-                JavaScriptSerializer serializer = new JavaScriptSerializer();
-                Dictionary<string, object> loaded = serializer.Deserialize<Dictionary<string, object>>(File.ReadAllText(path, Encoding.UTF8));
-                return loaded ?? new Dictionary<string, object>();
-            }
-            catch
-            {
-                return new Dictionary<string, object>();
-            }
-        }
-
-        // internal rather than private: SoftwareJobRunner.CheckAndRun() (a
-        // separate top-level class's nested type, see GetString's own
-        // comment above) needs to persist the last-scanned WSUS cab hash
-        // through this same cache file, the same cross-class reason
-        // LoadLearnedState just above is internal instead of private.
-        internal void SaveLearnedState(Dictionary<string, object> learned)
-        {
-            try
-            {
-                JavaScriptSerializer serializer = new JavaScriptSerializer();
-                WriteText(GetLearnedStateCachePath(), serializer.Serialize(learned));
-            }
-            catch
-            {
-                // Best-effort persistence, same reasoning as before - a
-                // write failure here must never affect an inventory
-                // report that has already succeeded.
-            }
         }
 
         // Applies intervalHours/windowsUpdateCheckIntervalHours/
@@ -3278,6 +3230,7 @@ namespace WindowsInventoryLite
             allPassed &= SelfTestCheck(output, "DecodeOfficeDigitalProductIdKey finds a key at a non-Windows byte offset", TestDecodeOfficeDigitalProductIdKeyFindsNonWindowsOffset);
             allPassed &= SelfTestCheck(output, "DecodeOfficeDigitalProductIdKey rejects a decoded key whose suffix doesn't match the expected partial key", TestDecodeOfficeDigitalProductIdKeyRejectsMismatchedPartial);
             allPassed &= SelfTestCheck(output, "DecodeOfficeDigitalProductIdKey requires a valid 5-character expectedLastFive", TestDecodeOfficeDigitalProductIdKeyRequiresExpectedSuffix);
+            allPassed &= SelfTestCheck(output, "Concurrent learned-state updates preserve both timer fields", TestConcurrentLearnedStateUpdates);
             return allPassed;
         }
 

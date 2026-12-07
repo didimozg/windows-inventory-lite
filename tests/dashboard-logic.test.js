@@ -220,6 +220,16 @@ check('paginate always reports at least 1 total page, even for an empty array', 
   if (empty.items.length !== 0) return 'expected no items for an empty array';
 });
 
+check('malformed stored reports cannot break software collection or platform stamping', () => {
+  const malformed = { computerName: 'OLD', software: {}, services: [null, 'bad'], ipAddresses: 'bad', os: [] };
+  const clients = dashboard.stampClientPlatform([null, malformed], 'windows');
+  if (clients.length !== 1 || clients[0].platform !== 'windows') return 'invalid client root was retained';
+  if (dashboard.getClientSoftware(clients[0]).length !== 0) return 'malformed software was retained';
+  if (clients[0].services.length || clients[0].ipAddresses.length) return 'malformed collection was retained';
+  if (Array.isArray(clients[0].os)) return 'malformed OS object was retained';
+  if (malformed.platform) return 'input report was mutated';
+});
+
 console.log('');
 console.log(passed + ' passed, ' + failed + ' failed');
 process.exit(failed === 0 ? 0 : 1);

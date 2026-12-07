@@ -2414,10 +2414,28 @@ th.sort-desc::after {
 }
 
 @media (max-width: 900px) {
-  .topbar {
-    align-items: stretch;
-    flex-direction: column;
-    padding: var(--space-lg);
+  .topnav {
+    flex-wrap: wrap;
+    padding: var(--space-sm) var(--space-lg);
+  }
+
+  .topnav .brand {
+    margin-right: var(--space-sm);
+  }
+
+  .topnav-dropdown {
+    position: static;
+  }
+
+  .topnav-dropdown-menu {
+    top: 100%;
+    left: var(--space-lg);
+    right: var(--space-lg);
+    min-width: 0;
+  }
+
+  .subtab-strip {
+    flex-wrap: wrap;
   }
 
   input[type="search"] {

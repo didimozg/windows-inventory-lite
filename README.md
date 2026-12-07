@@ -1,18 +1,20 @@
 # Windows Inventory Lite
 
+[![Release](https://img.shields.io/github/v/release/didimozg/windows-inventory-lite?display_name=tag)](https://github.com/didimozg/windows-inventory-lite/releases)
+[![CI](https://github.com/didimozg/windows-inventory-lite/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/didimozg/windows-inventory-lite/actions/workflows/ci.yml)
+[![License](https://img.shields.io/github/license/didimozg/windows-inventory-lite)](./LICENSE)
+
 > This project was built to the author's own personal requirements. Idea and direction: the author. Implementation: Claude (Anthropic).
 
 ![Windows Inventory Lite](./docs/images/logo.png)
 
-[![Release](https://img.shields.io/github/v/release/didimozg/windows-inventory-lite?display_name=tag)](https://github.com/didimozg/windows-inventory-lite/releases)
-[![CI](https://github.com/didimozg/windows-inventory-lite/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/didimozg/windows-inventory-lite/actions/workflows/ci.yml)
-[![License](https://img.shields.io/github/license/didimozg/windows-inventory-lite)](./LICENSE)
+Server **1.0.10** fixes concurrent report updates, CAB redirects, HTTP framing and dashboard robustness. It includes the memory fixes from 1.0.9. Windows client **0.18.2** fixes concurrent learned-state updates. Linux client **0.3.0** is unchanged. Client versions change only when client functionality changes.
 
 ## Description
 
 Windows Inventory Lite is a lightweight inventory tool for small Windows and Linux networks where a full-scale asset management system would be excessive. It tracks installed software, hardware specs, OS version, and Office activation status across Windows workstations, Windows servers, and Debian-family Linux hosts, through a single web dashboard.
 
-The Windows client and server are small self-contained C# services on .NET Framework 3.5 - no IIS, SQL Server, Python, Node.js, or NuGet packages required. The Linux client is a single static Go binary reporting over HTTPS. Windows clients deploy through WinRM directly from the dashboard or via a GPO computer startup script; Linux clients deploy over SSH from the same dashboard.
+The server requires .NET Framework 4.8; the Windows client has separate .NET Framework 3.5 and 4.0 builds. Both are small C# services - no IIS, SQL Server, Python, Node.js, or NuGet packages required. The Linux client is a single static Go binary reporting over HTTPS. Windows clients deploy through WinRM directly from the dashboard or via a GPO computer startup script; Linux clients deploy over SSH from the same dashboard.
 
 ## What it does
 
@@ -30,38 +32,31 @@ See [the parameters reference](./docs/parameters-reference.md) for every script 
 ## Requirements
 
 **Windows client:** Windows 7/8/10/11, .NET Framework 3.5+, built-in PowerShell.
-**Windows server:** Windows Server or desktop Windows, .NET Framework 3.5+, one TCP port for HTTP and optionally a second for HTTPS (defaults 8080/8443).
+**Windows server:** Windows Server or desktop Windows with .NET Framework 4.8, one TCP port for HTTP and optionally a second for HTTPS (defaults 8080/8443).
 **Linux client:** Debian or Ubuntu, amd64.
 **Build host:** Windows with the .NET Framework C# compiler and PowerShell 5.1+; a Go toolchain only if rebuilding the Linux client from source (a prebuilt binary ships in the repo otherwise).
 
 ## Quick start
 
-Build and install the server:
+Run an elevated Windows PowerShell 5.1 session on the server with .NET Framework 4.8 installed:
 
 ```powershell
 .\src\Build-Server.ps1
-.\src\Install-Server.ps1 -ListenPrefix 'http://+:8080/' -OpenFirewall
+$token = Read-Host 'Ingestion token (use the same value on clients)'
+$admin = Get-Credential -UserName 'inventory-admin' -Message 'Dashboard administrator'
+.\src\Install-Server.ps1 -ListenPrefix 'http://+:8080/' -OpenFirewall -Token $token -WebUsername $admin.UserName -WebPassword $admin.GetNetworkCredential().Password
 ```
 
-Open the dashboard at `http://<server>:8080/`, then either run the interactive wizard for a menu-driven walkthrough of every install/uninstall flow:
+Open `http://<server>:8080/` and sign in with those dashboard credentials. Configure HTTPS before sending credentials across an untrusted network. If dashboard credentials were omitted during installation, initial configuration is restricted to the server's own `http://localhost:8080/`.
+
+Install a Windows client with the same ingestion token:
 
 ```powershell
-.\src\Install-Wizard.ps1
+$token = Read-Host 'Server ingestion token'
+.\src\Install-Client.ps1 -ServerUrl 'http://<server>:8080/api/v1/inventory' -IntervalHours 6 -Token $token
 ```
 
-or install one Windows client directly:
-
-```powershell
-.\src\Install-Client.ps1 -ServerUrl 'http://<server>:8080/api/v1/inventory' -IntervalHours 6
-```
-
-or push a Linux client over SSH using an RSA, Ed25519, or ECDSA private key in OpenSSH format:
-
-```powershell
-.\src\Install-ClientDebianSSH.ps1 -ComputerName 192.0.2.10 -ServerUrl 'https://<server>/api/v1/linux/inventory' -CredentialUsername root -KeyPath C:\path\to\id_ed25519
-```
-
-Full parameters for every script, every `server-config.json` key, GPO deployment, and remote WinRM pushes are in [docs/parameters-reference.md](./docs/parameters-reference.md).
+The server installer generates a token when `-Token` is omitted; an unauthenticated client will then receive HTTP 401. Copy the configured token from the dashboard or use the enrollment workflow. The interactive `.\src\Install-Wizard.ps1` also supports installation and removal. Linux deployment over SSH is documented in [the parameter reference](./docs/parameters-reference.md).
 
 ## Using the dashboard
 
@@ -87,6 +82,7 @@ Captured from a scratch instance seeded with fictional test data - no real hosts
 
 - [Parameters and configuration reference](./docs/parameters-reference.md) - every script parameter, `server-config.json` key, and uninstall command.
 - [HTTP API reference](./docs/api-reference.md) - every endpoint the server exposes.
+- [Server memory behaviour](./docs/server-memory.md) - CAB streaming, log retention during disk failures, and memory diagnostics.
 - [Threat model](./docs/threat-model.md) - assets, trust boundaries, required invariants, known risks, controls, and operational security notes.
 - [CHANGELOG.md](./CHANGELOG.md) - full version history.
 

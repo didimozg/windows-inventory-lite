@@ -257,35 +257,52 @@ Describe 'Windows Inventory Lite Deploy-ClientGpo client-data layout' {
         $servicePath = Join-Path -Path $registryRoot -ChildPath $serviceName
         New-Item -Path $servicePath -Force | Out-Null
 
-        Set-RestrictedServiceRegistryKeyAcl -ServiceName $serviceName -ServiceRegistryRoot $registryRoot
+        # Keep a WRITE_DAC handle open so this test can restore its scratch key
+        # after verifying that a non-elevated identity loses read access.
+        $nativePath = (Get-Item -Path $servicePath).Name.Substring('HKEY_CURRENT_USER\'.Length)
+        $rights = [Security.AccessControl.RegistryRights]::ChangePermissions -bor [Security.AccessControl.RegistryRights]::ReadPermissions
+        $cleanupKey = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey($nativePath, [Microsoft.Win32.RegistryKeyPermissionCheck]::ReadWriteSubTree, $rights)
+        $originalAcl = $cleanupKey.GetAccessControl()
+        try {
+            Set-RestrictedServiceRegistryKeyAcl -ServiceName $serviceName -ServiceRegistryRoot $registryRoot
 
-        # Registry KEY_READ-class access (unlike NTFS Get-Acl, which only
-        # needs READ_CONTROL - implicitly granted to an object's owner) has
-        # no owner-implicit bypass. So once the ACL above is locked to
-        # Administrators+SYSTEM only, an Administrator can still read it
-        # back, but a non-admin test identity - including this key's own
-        # creator - can no longer even open it for read. Branch on the
-        # current identity so the assertion is meaningful in both kinds of
-        # environment instead of being permanently red on a non-admin box.
-        $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
-        if ($isAdmin) {
-            $acl = Get-Acl -Path $servicePath
-            $identities = $acl.Access | ForEach-Object { $_.IdentityReference.Value }
-            $identities | Should -Not -Contain 'BUILTIN\Users'
+            # Registry KEY_READ-class access (unlike NTFS Get-Acl, which only
+            # needs READ_CONTROL - implicitly granted to an object's owner) has
+            # no owner-implicit bypass. So once the ACL above is locked to
+            # Administrators+SYSTEM only, an Administrator can still read it
+            # back, but a non-admin test identity - including this key's own
+            # creator - can no longer even open it for read. Branch on the
+            # current identity so the assertion is meaningful in both kinds of
+            # environment instead of being permanently red on a non-admin box.
+            $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+            if ($isAdmin) {
+                $acl = Get-Acl -Path $servicePath
+                $identities = $acl.Access | ForEach-Object { $_.IdentityReference.Value }
+                $identities | Should -Not -Contain 'BUILTIN\Users'
 
-            $adminSid = New-Object System.Security.Principal.SecurityIdentifier([System.Security.Principal.WellKnownSidType]::BuiltinAdministratorsSid, $null)
-            $adminAccount = $adminSid.Translate([System.Security.Principal.NTAccount]).Value
-            $identities | Should -Contain $adminAccount
+                $adminSid = New-Object System.Security.Principal.SecurityIdentifier([System.Security.Principal.WellKnownSidType]::BuiltinAdministratorsSid, $null)
+                $adminAccount = $adminSid.Translate([System.Security.Principal.NTAccount]).Value
+                $identities | Should -Contain $adminAccount
+            }
+            else {
+                # Confirmed empirically: Get-Acl on an access-denied registry
+                # path does not throw (even with -ErrorAction Stop) - it
+                # silently returns $null. The same call would have returned a
+                # real ACL before the fix, via the inherited BUILTIN\Users
+                # grant it just removed - the null result itself is proof the
+                # restriction works.
+                $deniedAcl = Get-Acl -Path $servicePath -ErrorAction SilentlyContinue
+                $deniedAcl | Should -BeNullOrEmpty
+            }
         }
-        else {
-            # Confirmed empirically: Get-Acl on an access-denied registry
-            # path does not throw (even with -ErrorAction Stop) - it
-            # silently returns $null. The same call would have returned a
-            # real ACL before the fix, via the inherited BUILTIN\Users
-            # grant it just removed - the null result itself is proof the
-            # restriction works.
-            $deniedAcl = Get-Acl -Path $servicePath -ErrorAction SilentlyContinue
-            $deniedAcl | Should -BeNullOrEmpty
+        finally {
+            try {
+                # Mark the access section as modified; an untouched ACL object
+                # makes RegistryKey.SetAccessControl skip the DACL update.
+                $originalAcl.SetSecurityDescriptorSddlForm($originalAcl.GetSecurityDescriptorSddlForm([Security.AccessControl.AccessControlSections]::Access), [Security.AccessControl.AccessControlSections]::Access)
+                $cleanupKey.SetAccessControl($originalAcl)
+            }
+            finally { $cleanupKey.Close() }
         }
     }
 
