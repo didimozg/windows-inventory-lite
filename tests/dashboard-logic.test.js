@@ -279,6 +279,23 @@ check('clicking a paginated Clients header immediately redraws its ascending and
   }
 });
 
+check('monitor details escape reported names and show approximate diagonal without guessing missing values', () => {
+  const html = dashboard.renderMonitorInventory({ monitors: [{ manufacturer: 'Samsung', model: '<script>', diagonalInches: 24, serialNumber: '<serial>' }], monitorCollectionStatus: 'ok' });
+  if (!html.includes('Samsung') || !html.includes('Approx. 24.0 in') || !html.includes('&lt;script&gt;') || !html.includes('&lt;serial&gt;')) return 'monitor details were lost or not escaped';
+  if (html.includes('<script>') || html.includes('<serial>')) return 'untrusted monitor text became markup';
+  const missing = dashboard.renderMonitorInventory({ monitors: [{ manufacturerCode: 'ZZZ', diagonalInches: '27' }] });
+  if (!missing.includes('ZZZ') || !missing.includes('Model unavailable') || !missing.includes('Size unavailable')) return 'unknown values were fabricated';
+});
+
+check('monitor collection states distinguish legacy, failed, empty and retained observations', () => {
+  if (!dashboard.renderMonitorInventory({}).includes('Not reported by this client')) return 'legacy report looked like a successful empty scan';
+  if (!dashboard.renderMonitorInventory({ monitorCollectionStatus: 'ok', monitors: [] }).includes('No active monitors')) return 'successful empty scan was not recognized';
+  if (!dashboard.renderMonitorInventory({ monitorCollectionStatus: 'unavailable' }).includes('information is unavailable')) return 'failed scan looked like no attached monitor';
+  if (!dashboard.renderMonitorInventory({ monitorDataStale: true, monitors: [{ manufacturer: 'Philips' }] }).includes('Last known monitor data')) return 'retained observation was not marked stale';
+  const malformed = dashboard.normalizeClientReport({ computerName: 'TEST', monitors: [null, 'bad', { model: [] }] });
+  if (malformed.monitors.length !== 1 || malformed.monitors[0].model !== '') return 'malformed monitor collection was retained';
+});
+
 console.log('');
 console.log(passed + ' passed, ' + failed + ' failed');
 process.exit(failed === 0 ? 0 : 1);

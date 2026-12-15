@@ -19,10 +19,18 @@ namespace WindowsInventoryLite
     internal sealed class Program
     {
         private const string ServiceName = "WindowsInventoryLiteClient";
-        internal const string ProductVersion = "0.20.0";
+        internal const string ProductVersion = "0.21.0";
 
         private static int Main(string[] args)
         {
+            if (Array.IndexOf(args, "--monitor-pilot") >= 0)
+            {
+                Dictionary<string, object> report = InventoryCollector.CollectMonitorInventory();
+                report["clientVersion"] = ProductVersion;
+                report["collectedAt"] = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ");
+                Console.WriteLine(new JavaScriptSerializer().Serialize(report));
+                return Convert.ToString(report["monitorCollectionStatus"]) == "ok" ? 0 : 2;
+            }
             ClientOptions options = ClientOptions.Parse(args);
 
             if (options.ShowVersion)
@@ -439,6 +447,9 @@ namespace WindowsInventoryLite
             ArrayList disks = GetDisks();
             result["disks"] = disks;
             result["hasUsbStorage"] = HasUsbDisk(disks);
+            Dictionary<string, object> monitorInventory = CollectMonitorInventory();
+            result["monitors"] = monitorInventory["monitors"];
+            result["monitorCollectionStatus"] = monitorInventory["monitorCollectionStatus"];
 
             return result;
         }
@@ -2219,6 +2230,10 @@ namespace WindowsInventoryLite
             allPassed &= SelfTestCheck(output, "ToEnrollUrl swaps the /api/v1/inventory suffix for /api/v1/client/enroll", TestToEnrollUrlSwapsInventorySuffix);
             allPassed &= SelfTestCheck(output, "TryEnrollIfNeededCore never calls postJson once Token is already set", TestTryEnrollIfNeededCoreSkipsWhenTokenAlreadySet);
             allPassed &= SelfTestCheck(output, "TryEnrollIfNeededCore never calls postJson when no EnrollmentToken is configured", TestTryEnrollIfNeededCoreSkipsWhenNoEnrollmentTokenConfigured);
+            allPassed &= SelfTestCheck(output, "Monitor EDID text decoding handles missing and malformed data", TestMonitorTextDecoding);
+            allPassed &= SelfTestCheck(output, "Monitor dimensions match instances and preserve identical models", TestMonitorJoinAndIdenticalModels);
+            allPassed &= SelfTestCheck(output, "Monitor discovery preserves unknown data and ignores inactive devices", TestMonitorMissingAndUnknownData);
+            allPassed &= SelfTestCheck(output, "Monitor collection distinguishes failed and empty scans and bounds output", TestMonitorCollectionStatesAndLimit);
             allPassed &= SelfTestCheck(output, "Collect() returns every expected top-level field with a sane type, against this machine's real WMI/registry data", TestCollectReturnsAllExpectedTopLevelFieldsWithSaneTypes);
             allPassed &= SelfTestCheck(output, "TryEnrollIfNeededCore posts to the enroll URL with EnrollmentToken and applies the issued token to options.Token", TestTryEnrollIfNeededCoreAppliesIssuedTokenFromResponse);
             allPassed &= SelfTestCheck(output, "TryEnrollIfNeededCore swallows a failed enroll attempt instead of throwing, leaving Token empty", TestTryEnrollIfNeededCoreSwallowsPostJsonException);
@@ -2948,7 +2963,7 @@ namespace WindowsInventoryLite
                 "schemaVersion", "clientVersion", "collectedAt", "computerName", "domain",
                 "ipAddresses", "manufacturer", "model", "serialNumber", "os", "office",
                 "activation", "licenses", "software", "cpu", "ramModules", "ramTotalMb",
-                "disks", "hasUsbStorage"
+                "disks", "hasUsbStorage", "monitors", "monitorCollectionStatus"
             };
             foreach (string key in requiredKeys)
             {
@@ -2974,7 +2989,7 @@ namespace WindowsInventoryLite
             {
                 return "expected os to be a nested object";
             }
-            if (!(inventory["software"] is ArrayList) || !(inventory["disks"] is ArrayList) || !(inventory["ramModules"] is ArrayList) || !(inventory["licenses"] is ArrayList))
+            if (!(inventory["monitors"] is ArrayList) || !(inventory["software"] is ArrayList) || !(inventory["disks"] is ArrayList) || !(inventory["ramModules"] is ArrayList) || !(inventory["licenses"] is ArrayList))
             {
                 return "expected software/disks/ramModules/licenses to each be a list";
             }

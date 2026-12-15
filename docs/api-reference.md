@@ -1,6 +1,6 @@
 # HTTP API reference
 
-Server 2.0.2 serves Windows inventory and Windows agent management. See [all dispatch routes](./api-route-inventory.md) for the complete surface.
+Server 2.1.0 serves Windows inventory and Windows agent management. See [all dispatch routes](./api-route-inventory.md) for the complete surface.
 
 ## Authentication
 
@@ -11,10 +11,12 @@ Management endpoints require a dashboard session or Basic Auth. If dashboard cre
 ## Inventory
 
 ```json
-{"computerName":"PC-001","clientVersion":"0.20.0","collectedAt":"2026-12-15T08:00:00Z","software":[{"name":"Example App","version":"1.0","publisher":"Example"}],"ramModules":[],"disks":[],"licenses":[]}
+{"computerName":"PC-001","clientVersion":"0.21.0","collectedAt":"2026-12-15T08:00:00Z","software":[{"name":"Example App","version":"1.0","publisher":"Example"}],"ramModules":[],"disks":[],"licenses":[]}
 ```
 
 Optional collections must be arrays of objects; text fields must have valid types. Minimal older reports are accepted. The server merges current AD/manual descriptions and sticky USB state under a lock and atomically replaces the report file. Inventory acknowledgements contain `status`, `config.intervalHours`, and authenticated license-key sources. When enabled, self-update information remains under `config.update`, including `version`, `versionNet35`, `versionNet40`, hashes, signatures and HTTPS metadata.
+
+Monitor-enabled agents add `monitors` and `monitorCollectionStatus` (`ok`, `partial`, `unavailable`). Manufacturer/model and `diagonalInches` are optional per monitor; diagonal is approximate. At most 32 monitor objects are accepted. Old reports without these fields remain valid. The server records `monitorObservedAt` and marks retained observations with `monitorDataStale` after a failed or legacy scan. See [monitor inventory](./monitor-inventory.md).
 
 Client lists, shared activation-key groups, description edits, deletion, license catalog CRUD and registry license-key-source CRUD remain available. Client deletion removes inventory data and does not uninstall the Windows service. Key-reveal responses are sensitive and require administrator authentication.
 

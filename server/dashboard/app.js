@@ -338,12 +338,34 @@
       client.office && client.office.version,
       client.cpu && client.cpu.name,
       software,
-      disks
+      disks,
+      (client.monitors || []).map(m => `${m.manufacturer || ''} ${m.model || ''}`).join(' ')
     ].join(' ').toLowerCase();
     return haystack.indexOf(query.toLowerCase()) !== -1;
   }
 
   function allClientMatches(client, query) { return clientMatches(client, query); }
+
+  function renderMonitorInventory(client) {
+    const monitors = Array.isArray(client.monitors) ? client.monitors : [];
+    const items = monitors.slice(0, 32).filter(m => m && typeof m === 'object').map(m => {
+      const manufacturer = typeof m.manufacturer === 'string' && m.manufacturer.trim()
+        ? m.manufacturer : (typeof m.manufacturerCode === 'string' ? m.manufacturerCode : 'Unknown manufacturer');
+      let model = typeof m.model === 'string' && m.model.trim() ? m.model : 'Model unavailable';
+      if (model.toLowerCase().startsWith(manufacturer.toLowerCase() + ' ')) model = model.slice(manufacturer.length).trim();
+      const size = typeof m.diagonalInches === 'number' && Number.isFinite(m.diagonalInches) && m.diagonalInches > 0 && m.diagonalInches <= 150
+        ? `Approx. ${m.diagonalInches.toFixed(1)} in` : 'Size unavailable';
+      const serial = typeof m.serialNumber === 'string' && m.serialNumber.trim()
+        ? `<small>Serial: ${escapeHtml(m.serialNumber)}</small>` : '';
+      return `<li><strong>${escapeHtml(manufacturer)}</strong> ${escapeHtml(model)} <span>${size}</span>${serial}</li>`;
+    });
+    let message = '';
+    if (client.monitorDataStale === true) message = 'Last known monitor data; the current report did not provide a successful scan.';
+    else if (client.monitorCollectionStatus === 'partial') message = 'Some monitor information could not be read.';
+    else if (client.monitorCollectionStatus === 'unavailable') message = 'Monitor information is unavailable.';
+    else if (!items.length) message = client.monitorCollectionStatus === 'ok' ? 'No active monitors reported.' : 'Not reported by this client.';
+    return `<section class="monitor-inventory"><h3>Monitors</h3>${items.length ? `<ul class="monitor-list">${items.join('')}</ul>` : ''}${message ? `<p>${message}</p>` : ''}</section>`;
+  }
 
   function safeId(value) {
     let hash = 0;
@@ -741,7 +763,7 @@
       }
       return copy;
     };
-    for (const field of ['software', 'ramModules', 'disks', 'licenses', ]) {
+    for (const field of ['software', 'ramModules', 'disks', 'licenses', 'monitors']) {
       result[field] = Array.isArray(client[field])
         ? client[field].filter(item => item && typeof item === 'object' && !Array.isArray(item)).map(normalizeText) : [];
     }
@@ -3304,6 +3326,7 @@
               <div><strong>RAM</strong><span>${ramGb}${ramModulesHtml ? `<br>${ramModulesHtml}` : ''}</span></div>
               <div><strong>Storage</strong><span>${disksSummary}</span></div>
             </div>
+            ${renderMonitorInventory(client)}
             ${nestedTable}
             ${licenseKeysTable}
           </div>
@@ -4581,7 +4604,7 @@
   // site. Keep this list in sync with what that test file actually needs -
   // it is not meant to become a general-purpose export of the whole app.
   if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { normalizeClientReport, getClientSoftware, stampClientPlatform, allClientSortValue,
+    module.exports = { normalizeClientReport, getClientSoftware, stampClientPlatform, allClientSortValue, renderMonitorInventory,
       text, formatDateTime, formatInstallDate, escapeHtml, escapeHtmlOrEmpty,
       isStale, safeId, versionSortKey, formatFileSize, applySort, paginate
     };

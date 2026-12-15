@@ -6,6 +6,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 **Versioning:** server and Windows client versions advance independently. Earlier entries retain their historical component versions.
 
+## [2.1.0] - 2026-12-15
+
+Server/dashboard 2.1.0; Windows client 0.21.0.
+
+- Collect active monitor manufacturer, model and approximate physical diagonal from WMI EDID data; retain optional product codes and serial numbers without querying desktop resolution.
+- Add a read-only `--monitor-pilot` client command that prints only monitor inventory JSON and does not contact the server or change services.
+- Display monitors in expanded Clients details and include manufacturer/model in the existing search.
+- Validate optional monitor fields, distinguish failed and empty scans, and retain last-known observations with a stale marker when a scan fails or an older client reports.
+- Bound WMI enumeration and monitor output, preserve both client framework targets, and add collector, ingestion and rendering regression tests.
+
 ## [2.0.2] - 2026-12-15
 
 Server/dashboard 2.0.2; Windows client remains 0.20.0.

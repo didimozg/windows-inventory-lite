@@ -1,6 +1,6 @@
 # Parameters and configuration reference
 
-Windows inventory branch: server 2.0.2 and Windows client 0.20.0. Build/install scripts target Windows PowerShell 5.1. Run service and firewall changes from an elevated shell.
+Windows inventory branch: server 2.1.0 and Windows client 0.21.0. Build/install scripts target Windows PowerShell 5.1. Run service and firewall changes from an elevated shell.
 
 ## Deploy-ClientGpo.ps1
 
@@ -181,6 +181,10 @@ Windows inventory branch: server 2.0.2 and Windows client 0.20.0. Build/install 
 `server-config.json` is written by the server installer and dashboard. Listener, certificate, authentication, token, AD, Windows inventory, Windows agent package/update and log-retention settings remain. Secrets are DPAPI-protected at rest; configuration files and service token environment values receive restricted ACLs. Retired feature keys are not read by the Windows-only runtime.
 
 Use Settings to change inventory interval, stale threshold, USB display, AD mode/credentials/OUs, login lockout, session lifetime, token overlap and self-update. Agent package settings control the reporting URL, interval and enrollment/ingestion token mode in the generated GPO startup command. Existing client update schedules still support disabled, once and interval modes.
+
+## Monitor pilot CLI
+
+`WindowsInventoryLiteClient-net35.exe --monitor-pilot` and the net40 equivalent print monitor-only JSON to stdout without sending reports, changing service state or applying self-updates. This diagnostic mode runs before ordinary client option parsing. Exit 0: both provider queries completed, including a valid empty result. Exit 2: partial/unavailable collection. See [monitor inventory](./monitor-inventory.md).
 
 ## Environment
 

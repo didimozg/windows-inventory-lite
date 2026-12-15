@@ -24,7 +24,7 @@ namespace WindowsInventoryLite
     internal sealed class Program
     {
         private const string ServiceName = "WindowsInventoryLite";
-        internal const string ProductVersion = "2.0.2";
+        internal const string ProductVersion = "2.1.0";
 
         private static int Main(string[] args)
         {
@@ -2416,6 +2416,7 @@ document.getElementById('loginForm').addEventListener('submit', function (event)
                 previous = ReadReportSnapshot(path);
                 ApplyAdSyncFields(inventory, SelectCurrentAdFields(adFields, previous));
                 inventory["hasUsbStorage"] = ComputeStickyUsbStorage(previous, newlyReportedUsbStorage);
+                MergeMonitorObservation(inventory, previous);
                 EncryptInventoryLicenseKeys(inventory, options);
                 // The fresh snapshot read under the lock still holds the
                 // preceding report's lastIngestSourceIp at this point -
@@ -9270,6 +9271,8 @@ document.getElementById('loginForm').addEventListener('submit', function (event)
             allPassed &= SelfTestCheck(output, "Strict HTTP framing rejects incomplete and ambiguous bodies", TestStrictHttpFraming);
             allPassed &= SelfTestCheck(output, "Inventory schema rejects malformed collections and accepts legacy reports", TestInventoryShapeValidation);
             allPassed &= SelfTestCheck(output, "Report replacement is atomic and leaves no temporary file", TestAtomicReportReplacement);
+            allPassed &= SelfTestCheck(output, "Monitor ingestion validates optional fields and accepts legacy clients", TestMonitorSchemaValidation);
+            allPassed &= SelfTestCheck(output, "Monitor ingestion retains last-known data on failed and legacy scans", TestMonitorIngestionAndFailedScanRetention);
             allPassed &= SelfTestCheck(output, "Windows-only acknowledgements preserve inventory and license sources", TestWindowsOnlyAcknowledgement);
             allPassed &= SelfTestCheck(output, "Windows actions reject unsupported modes", TestWindowsActionRejectsUnsupportedMode);
             allPassed &= SelfTestCheck(output, "Windows actions reject invalid request shapes", TestWindowsActionRejectsInvalidShape);

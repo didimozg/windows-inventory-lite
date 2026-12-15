@@ -73,7 +73,7 @@ namespace WindowsInventoryLite
         private static bool ValidateInventoryShape(Dictionary<string, object> report, out string error)
         {
             error = null;
-            string[] arraysOfObjects = { "software", "ramModules", "disks", "licenses" };
+            string[] arraysOfObjects = { "software", "ramModules", "disks", "licenses", "monitors" };
             foreach (string field in arraysOfObjects)
             {
                 if (!report.ContainsKey(field) || report[field] == null) continue;
@@ -130,7 +130,7 @@ namespace WindowsInventoryLite
                     if (!(address is string)) { error = "ipAddresses must contain strings"; return false; }
                 }
             }
-            return true;
+            return ValidateMonitorShape(report, out error);
         }
     }
 }
