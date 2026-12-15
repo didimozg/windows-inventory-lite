@@ -6,6 +6,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 **Versioning:** server and Windows client versions advance independently. Earlier entries retain their historical component versions.
 
+## [2.0.1] - 2026-12-15
+
+Server/dashboard 2.0.1; Windows client remains 0.20.0.
+
+- Restore pagination and shared dashboard styles hidden by a malformed CSS comment after retired feature styles were removed.
+- Let WinRM credential panels shrink on narrow screens and wrap toolbar buttons and long debug-log paths within their container.
+- Add spacing below pagers and a CI check that rejects malformed CSS comments and unbalanced blocks.
+- Restore Windows update selection, select-all and clear-selection controls after SSH options were removed; add a selection regression test.
+
 ## [2.0.0] - 2026-12-15
 
 Windows-only branch. Server 2.0.0; Windows client 0.20.0. Component versions remain independent.

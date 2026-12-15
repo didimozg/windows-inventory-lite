@@ -14,6 +14,7 @@ jobs:
         run: |
           node --check server/dashboard/app.js
           node tests/dashboard-logic.test.js
+          node tests/dashboard-styles.test.js
       - name: Run PowerShell tests
         shell: powershell
         run: |

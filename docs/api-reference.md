@@ -1,6 +1,6 @@
 # HTTP API reference
 
-Server 2.0.0 serves Windows inventory and Windows agent management. See [all dispatch routes](./api-route-inventory.md) for the complete surface.
+Server 2.0.1 serves Windows inventory and Windows agent management. See [all dispatch routes](./api-route-inventory.md) for the complete surface.
 
 ## Authentication
 

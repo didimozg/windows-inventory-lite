@@ -1,6 +1,6 @@
 # HTTP route inventory
 
-Server 2.0.0, Windows inventory branch. Prefix entries include parameterized handlers.
+Server 2.0.1, Windows inventory branch. Prefix entries include parameterized handlers.
 
 | Method | Route or parameterized prefix |
 |---|---|

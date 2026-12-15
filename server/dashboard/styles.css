@@ -1000,7 +1000,6 @@ tr.stale td {
   border-radius: 8px;
 }
 
-
 .table-wrap + .install-panel {
   margin-top: 18px;
 }
@@ -1172,7 +1171,6 @@ input[type="number"] {
   */
 }
 
-
 .install-right-fields {
   grid-column: 3 / span 2;
   grid-row: 1 / span 2;
@@ -1188,7 +1186,6 @@ input[type="number"] {
   justify-self: end;
   margin-top: 8px;
 }
-
 
 .install-credentials-column,
 .install-settings-column {
@@ -1393,12 +1390,6 @@ pre {
   white-space: nowrap;
 }
 
-
-
-
-
-
-
 tr.usb-row td {
   background: var(--usb-row-bg);
 }
@@ -1565,7 +1556,6 @@ th.sort-desc::after {
   margin-bottom: 8px;
 }
 
-
 .windows-update-catalog-search {
   width: auto;
   min-width: 220px;
@@ -1578,18 +1568,6 @@ th.sort-desc::after {
    make each dropdown fight for the full row width as a flex item with no
    explicit basis - same class of problem input[type="number"] already has
    its own override for above. */
-.missing-updates-filters {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-sm);
-  margin-bottom: 8px;
-}
-
-.missing-updates-filters select {
-  width: auto;
-  min-width: 160px;
-}
 
 .export-button {
   min-height: 40px;
@@ -1616,26 +1594,14 @@ th.sort-desc::after {
    .table-wrap itself contributes no top margin (see the .table-wrap +
    .install-panel comment above), so without this the bar would sit flush
    against the table whenever it's visible. */
-.bulk-action-bar {
-  display: flex;
-  align-items: center;
-  gap: var(--space-sm);
-  margin-bottom: 8px;
-}
-
-/* Each status class's own margin-left above assumes it sits inline right
-   after a button with no layout gap of its own (the per-row cases above).
-   Inside this bar's flex row, .bulk-action-bar's gap already spaces every
-   child evenly{
-  margin-left: 0;
-}
 
 .pager {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: center;
   gap: var(--space-md);
-  margin: 12px 0 4px;
+  margin: 12px 0 12px;
 }
 
 .pager-button:disabled {
@@ -1645,7 +1611,9 @@ th.sort-desc::after {
 
 .pager-pages {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
+  justify-content: center;
   gap: var(--space-xs);
 }
 
@@ -1748,17 +1716,14 @@ th.sort-desc::after {
   margin-bottom: var(--space-md);
 }
 
-
-.windows-self-update-field{
+.windows-self-update-field {
   display: grid;
 }
-
 
 .software-install-window-toggle-field {
   display: grid;
   margin-bottom: var(--space-md);
 }
-
 
 .windows-update-auto-create-field {
   display: grid;
@@ -1778,7 +1743,6 @@ th.sort-desc::after {
   gap: var(--space-md);
   align-items: end;
 }
-
 
 .pkg-grid + .pkg-buttons {
   margin-top: var(--space-md);
@@ -1812,10 +1776,14 @@ th.sort-desc::after {
 .pkg-buttons {
   display: flex;
   gap: var(--space-sm);
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   align-items: end;
 }
 
+#debugLogMeta {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 
 #certificateView > .pkg-buttons,
 #debugLogView > .pkg-buttons,
@@ -1921,13 +1889,6 @@ th.sort-desc::after {
 .client-update-grid {
   grid-template-columns: minmax(200px, 420px) minmax(200px, 420px) auto;
 }
-.software-repo-grid {
-  grid-template-columns: minmax(200px, 420px) minmax(200px, 420px);
-}
-.software-repo-grid > .pkg-buttons {
-  grid-column: 1 / -1;
-}
-
 
 .credential-manual-grid {
   grid-template-columns: minmax(200px, 420px) minmax(200px, 420px);
@@ -1953,7 +1914,6 @@ th.sort-desc::after {
   max-width: 420px;
 }
 
-
 .windows-defaults-grid {
   grid-template-columns: 1fr;
   max-width: 420px;
@@ -1968,13 +1928,11 @@ th.sort-desc::after {
   border-bottom: 1px solid var(--divider-strong, var(--line));
 }
 
-
 .credentials-merge-top {
   padding-bottom: 0;
   margin-bottom: var(--space-lg);
   border-bottom: none;
 }
-
 
 .settings-card {
   padding-bottom: var(--space-lg);
@@ -1988,7 +1946,6 @@ th.sort-desc::after {
   border-bottom: none;
 }
 
-
 .updates-top-row {
   display: flex;
   flex-wrap: wrap;
@@ -2001,16 +1958,15 @@ th.sort-desc::after {
 
 .updates-top-row .settings-block {
   flex: 1 1 280px;
-  min-width: 280px;
+  min-width: 0;
   border-bottom: none;
   margin-bottom: 0;
   padding-bottom: 0;
 }
 
-
 .updates-top-row.updates-credentials-row .settings-block {
   flex: 1 1 460px;
-  min-width: 460px;
+  min-width: 0;
 }
 
 .settings-block-title {
@@ -2165,11 +2121,11 @@ th.sort-desc::after {
   }
 
   .pkg-grid,
-  .license-grid,
-  .admin-password-grid,
-  .general-grid,
-  .login-lockout-grid,
-  .ad-sync-mode-row {
+.license-grid,
+.admin-password-grid,
+.general-grid,
+.login-lockout-grid,
+.ad-sync-mode-row {
     grid-template-columns: 1fr;
   }
 }

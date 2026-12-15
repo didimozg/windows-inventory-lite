@@ -43,11 +43,19 @@ function createStubElement() {
   });
 }
 
+const stubElements = new Map();
+const documentListeners = new Map();
 const stubDocument = {
-  getElementById: () => createStubElement(),
+  getElementById: id => {
+    if (!stubElements.has(id)) stubElements.set(id, createStubElement());
+    return stubElements.get(id);
+  },
   querySelector: () => createStubElement(),
   querySelectorAll: () => [],
-  addEventListener: () => {},
+  addEventListener: (type, listener) => {
+    if (!documentListeners.has(type)) documentListeners.set(type, []);
+    documentListeners.get(type).push(listener);
+  },
   createElement: () => createStubElement(),
   documentElement: createStubElement(),
   body: createStubElement(),
@@ -228,6 +236,19 @@ check('malformed stored reports cannot break software collection or platform sta
   if (clients[0].disks.length || clients[0].ipAddresses.length) return 'malformed collection was retained';
   if (Array.isArray(clients[0].os)) return 'malformed OS object was retained';
   if (malformed.platform) return 'input report was mutated';
+});
+
+check('Windows update selection enables the push button and clearing it disables the button', () => {
+  const checkbox = {
+    checked: true,
+    dataset: { platform: 'windows', target: 'SELECTION-TEST-PC' },
+    classList: { contains: name => name === 'updates-row-checkbox' }
+  };
+  for (const listener of documentListeners.get('change') || []) listener({ target: checkbox });
+  if (stubElements.get('updatesPushButton').disabled !== false) return 'selected Windows client did not enable the push button';
+  checkbox.checked = false;
+  for (const listener of documentListeners.get('change') || []) listener({ target: checkbox });
+  if (stubElements.get('updatesPushButton').disabled !== true) return 'clearing selection did not disable the push button';
 });
 
 console.log('');

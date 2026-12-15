@@ -1396,11 +1396,11 @@
     } else if (totalSelectedCount === allKeys.length) {
       hint.innerHTML = `All ${allKeys.length} matching selected. <button class="link-button" type="button" id="updatesClearSelectionButton">Clear selection</button>`;
       hint.classList.remove('hidden');
-
+      byId('updatesClearSelectionButton').addEventListener('click', clearUpdatesSelection);
     } else if (selectAllCheckbox.checked) {
       hint.innerHTML = `All ${pageKeys.length} on this page selected. <button class="link-button" type="button" id="updatesSelectAllMatchingButton">Select all ${allKeys.length} matching</button>`;
       hint.classList.remove('hidden');
-
+      byId('updatesSelectAllMatchingButton').addEventListener('click', selectAllMatchingUpdates);
     } else {
       hint.classList.add('hidden');
     }
@@ -1423,7 +1423,7 @@
     const anyChecked = state.selectedUpdates.size > 0;
 
 
-    byId('updatesPushButton').disabled = !anyChecked || (trustChecked && !acknowledgeChecked);
+    byId('updatesPushButton').disabled = !anyChecked;
   }
 
   // Splits the checked rows by their already-known platform (stamped at

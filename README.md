@@ -4,7 +4,7 @@
 [![CI](https://img.shields.io/github/actions/workflow/status/didimozg/windows-inventory-lite/ci.yml?branch=feature/windows-inventory-only&label=CI)](https://github.com/didimozg/windows-inventory-lite/actions/workflows/ci.yml)
 [![License](https://img.shields.io/github/license/didimozg/windows-inventory-lite)](./LICENSE)
 
-Windows inventory server **2.0.0** and Windows client **0.20.0**. This branch provides Windows inventory and agent management. Server and client versions advance independently.
+Windows inventory server **2.0.1** and Windows client **0.20.0**. This branch provides Windows inventory and agent management. Server and client versions advance independently.
 
 ## Scope
 
@@ -67,6 +67,7 @@ Invoke-Pester .\tests
 .\build\WindowsInventoryLiteClient-net35.exe --self-test
 .\build\WindowsInventoryLiteClient-net40.exe --self-test
 node tests/dashboard-logic.test.js
+node tests/dashboard-styles.test.js
 ```
 
 Node.js and Pester are development dependencies. The installed services do not require them. The `.csproj` entry points delegate to the same build scripts and include all C# source files.
