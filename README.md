@@ -4,7 +4,7 @@
 [![CI](https://img.shields.io/github/actions/workflow/status/didimozg/windows-inventory-lite/ci.yml?branch=feature/windows-inventory-only&label=CI)](https://github.com/didimozg/windows-inventory-lite/actions/workflows/ci.yml)
 [![License](https://img.shields.io/github/license/didimozg/windows-inventory-lite)](./LICENSE)
 
-Windows inventory server **2.0.0** and Windows client **2.0.0**. This branch provides Windows inventory and agent management. This branch uses one project version for the server and Windows client.
+Windows inventory server **2.0.0** and Windows client **0.20.0**. This branch provides Windows inventory and agent management. Server and client versions advance independently.
 
 ## Scope
 
@@ -53,7 +53,7 @@ For GPO deployment, use `src/New-ClientGpoPackage.ps1` and `deploy/client/Deploy
 
 Configuration uses installer parameters, client CLI arguments and `server-config.json`. `.env.example` documents the optional client token environment variables; the application does not load dotenv files.
 
-This branch intentionally removes the retired APIs and background tasks. Existing data directories are not deleted by an upgrade. Old configuration fields are ignored; the server installer omits retired feature settings when saving configuration. Upgrade Windows agents to 2.0.0. The inventory acknowledgement retains the legacy `config.update.version` field together with target-specific version fields so existing Windows agents can still discover their own update.
+This branch intentionally removes the retired APIs and background tasks. Existing data directories are not deleted by an upgrade. Old configuration fields are ignored; the server installer omits retired feature settings when saving configuration. Upgrade Windows agents to 0.20.0. The inventory acknowledgement retains the legacy `config.update.version` field together with target-specific version fields so existing Windows agents can still discover their own update.
 
 See [API reference](./docs/api-reference.md), [parameter reference](./docs/parameters-reference.md), [security notes](./docs/threat-model.md), [self-update signing](./docs/self-update-signing.md), [memory behavior](./docs/server-memory.md) and [version history](./CHANGELOG.md). Changelog entries before 2.0.0 describe the full-featured releases on the main line.
 

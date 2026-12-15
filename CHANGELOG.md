@@ -4,11 +4,11 @@ All notable changes to this project will be documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
-**Versioning:** this branch uses one project version for the server and Windows client. Earlier entries retain their historical component versions.
+**Versioning:** server and Windows client versions advance independently. Earlier entries retain their historical component versions.
 
 ## [2.0.0] - 2026-12-15
 
-Windows-only branch. Server 2.0.0; Windows client 2.0.0. Server and Windows client share the project version.
+Windows-only branch. Server 2.0.0; Windows client 0.20.0. Component versions remain independent.
 
 - Remove Linux agents, SSH deployment/tools and their build/install/test paths.
 - Remove WSUS scanning, update catalogs, software repository access and software installer jobs from server, Windows client, dashboard and configuration.

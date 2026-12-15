@@ -11,7 +11,7 @@ Management endpoints require a dashboard session or Basic Auth. If dashboard cre
 ## Inventory
 
 ```json
-{"computerName":"PC-001","clientVersion":"2.0.0","collectedAt":"2026-12-15T08:00:00Z","software":[{"name":"Example App","version":"1.0","publisher":"Example"}],"ramModules":[],"disks":[],"licenses":[]}
+{"computerName":"PC-001","clientVersion":"0.20.0","collectedAt":"2026-12-15T08:00:00Z","software":[{"name":"Example App","version":"1.0","publisher":"Example"}],"ramModules":[],"disks":[],"licenses":[]}
 ```
 
 Optional collections must be arrays of objects; text fields must have valid types. Minimal older reports are accepted. The server merges current AD/manual descriptions and sticky USB state under a lock and atomically replaces the report file. Inventory acknowledgements contain `status`, `config.intervalHours`, and authenticated license-key sources. When enabled, self-update information remains under `config.update`, including `version`, `versionNet35`, `versionNet40`, hashes, signatures and HTTPS metadata.
