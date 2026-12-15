@@ -32,20 +32,6 @@ param(
 
     [Parameter()]
     [ValidateNotNullOrEmpty()]
-    [string]$LinuxClientPackagePath,
-
-    # Mirrors ClientPackageSourcePath's own "copy in if present" contract for
-    # the Linux client. There is no ClientNet35/40ExecutablePath equivalent
-    # here (an always-present, server-bundled fallback binary) because the Go
-    # binary is never part of the .NET server build - if this path (and its
-    # OutputPath.version sidecar, see Build-LinuxClient.ps1) is absent, the
-    # copy is skipped silently and whatever is already deployed is left as-is.
-    [Parameter()]
-    [ValidateNotNullOrEmpty()]
-    [string]$LinuxClientBinarySourcePath,
-
-    [Parameter()]
-    [ValidateNotNullOrEmpty()]
     [string]$ConfigPath,
 
     [Parameter()]
@@ -629,67 +615,12 @@ if (-not $ClientPackageSourcePath) {
     }
 }
 
-if (-not $LinuxClientPackagePath) {
-    $savedLinuxClientPackagePath = Get-ConfigValue -Config $existingConfig -Name 'LinuxClientPackagePath'
-    if ($savedLinuxClientPackagePath) {
-        $LinuxClientPackagePath = $savedLinuxClientPackagePath
-    }
-    else {
-        $LinuxClientPackagePath = Join-Path -Path $env:ProgramData -ChildPath 'WindowsInventoryLite\linux-client-package'
-    }
-}
-
-# Validated HERE, immediately after every one of these six is fully
-# resolved (explicit parameter, saved config, or default) and before ANY
-# destructive step below (legacy/existing service stop+delete, overwriting
-# the previous install's exe/dashboard/WinRM+SSH scripts via Copy-Item).
-# This used to be validated only much later, right before building the
-# sc.exe binPath string - meaning a shell-unsafe value reached here only
-# after the old service was already deleted and the old install already
-# overwritten, so the thrown error left a half-installed, non-functional
-# server with no way back except a fresh install with a corrected value.
-# None of these six variables are reassigned anywhere between this point
-# and the destructive block, so validating this early guards the exact
-# values that block will actually use.
 Test-BatchSafeValue -Value $DataPath -FieldName 'DataPath'
 Test-BatchSafeValue -Value $ContentPath -FieldName 'ContentPath'
 Test-BatchSafeValue -Value $ClientPackagePath -FieldName 'ClientPackagePath'
-Test-BatchSafeValue -Value $LinuxClientPackagePath -FieldName 'LinuxClientPackagePath'
+
 Test-BatchSafeValue -Value $ConfigPath -FieldName 'ConfigPath'
 Test-BatchSafeValue -Value $InstallPath -FieldName 'InstallPath'
-
-if (-not $LinuxClientBinarySourcePath) {
-    $projectRoot = Split-Path -Parent $PSScriptRoot
-    $defaultLinuxClientBinarySourcePath = Join-Path -Path $projectRoot -ChildPath 'build\wil-linux-client'
-    # Mirrors the Windows client executables' own "always rebuild when using
-    # the default (not caller-supplied) path" contract (see the
-    # ClientNet35/40ExecutablePath blocks above) - an existence-only check
-    # let a stale Linux binary from an earlier build silently keep being
-    # redeployed on every server update, which is exactly the "I updated the
-    # server, clients stayed on an old version" bug this mirrors. Go is an
-    # optional toolchain (a Windows-only WIL deployment has no reason to
-    # install it), so its absence is a soft skip with a visible warning, not
-    # a fatal error - an actual build failure (source doesn't compile) still
-    # propagates and aborts the install, matching the Windows client's own
-    # unwrapped Build-Client.ps1 calls.
-    if (Get-Command go -ErrorAction SilentlyContinue) {
-        & (Join-Path -Path $PSScriptRoot -ChildPath 'Build-LinuxClient.ps1') -OutputPath $defaultLinuxClientBinarySourcePath
-        $LinuxClientBinarySourcePath = $defaultLinuxClientBinarySourcePath
-    }
-    else {
-        # No Go toolchain on this machine - fall back to the git-tracked
-        # prebuilt binary (linux-client/prebuilt/) instead of whatever might
-        # or might not already be sitting in the ephemeral build\ path.
-        # Present in every checkout, not just ones where someone happened to
-        # build locally before - a fresh checkout on a Go-less machine used
-        # to get nothing at all here.
-        $prebuiltLinuxClientBinaryPath = Join-Path -Path $projectRoot -ChildPath 'linux-client\prebuilt\wil-linux-client'
-        if (Test-Path -LiteralPath $prebuiltLinuxClientBinaryPath) {
-            Write-Warning "Go toolchain not found on PATH - using the git-tracked prebuilt Linux client binary at $prebuiltLinuxClientBinaryPath instead of building from source. Install Go (https://go.dev/dl/) if you want this machine to always build the current source directly."
-            $LinuxClientBinarySourcePath = $prebuiltLinuxClientBinaryPath
-        }
-    }
-}
 
 if (-not $PSBoundParameters.ContainsKey('ListenPrefix')) {
     $savedListenPrefix = Get-ConfigValue -Config $existingConfig -Name 'ListenPrefix'
@@ -1002,7 +933,7 @@ function Set-RestrictedDirectoryAcl {
     Set-Acl -Path $DirectoryPath -AclObject $acl
 }
 
-foreach ($path in @($InstallPath, $DataPath, $ContentPath, $ClientPackagePath, $LinuxClientPackagePath)) {
+foreach ($path in @()) {
     if (-not (Test-Path -LiteralPath $path)) {
         New-Item -Path $path -ItemType Directory -Force | Out-Null
     }
@@ -1028,16 +959,6 @@ if ($LASTEXITCODE -eq 0) {
 }
 
 Copy-Item -LiteralPath $ServerExecutablePath -Destination $servicePath -Force
-# 2>$null, not 2>&1: $ErrorActionPreference = 'Stop' (set script-wide) plus
-# 2>&1 turns harmless native-command stderr text into a terminating error
-# on some PowerShell engine versions (see Deploy-ClientGpo.ps1's
-# Get-ExeVersion fix, and Install-ClientDebianSSH.ps1's
-# Invoke-NativeAllowingStderr for the general pattern). Only the version
-# string on stdout is needed here, and unlike Get-ExeVersion this call has
-# no try/catch of its own - by this point the previous service is already
-# deleted and this exe already copied over the old one, so an uncaught
-# exception here would abort mid-install with no way back except a fresh
-# reinstall.
 $serverVersion = (& $servicePath --version 2>$null | Select-Object -First 1)
 $dashboardSource = Join-Path -Path (Split-Path -Parent $PSScriptRoot) -ChildPath 'server\dashboard'
 Copy-Item -Path (Join-Path -Path $dashboardSource -ChildPath '*') -Destination $ContentPath -Recurse -Force
@@ -1050,50 +971,8 @@ Copy-Item -LiteralPath $winRmUninstallerSource -Destination $winRmUninstallerPat
 $winRmCommonSource = Join-Path -Path $PSScriptRoot -ChildPath 'WilWinRmCommon.ps1'
 $winRmCommonPath = Join-Path -Path $InstallPath -ChildPath 'WilWinRmCommon.ps1'
 Copy-Item -LiteralPath $winRmCommonSource -Destination $winRmCommonPath -Force
-$linuxSshInstallerSource = Join-Path -Path $PSScriptRoot -ChildPath 'Install-ClientDebianSSH.ps1'
-$linuxSshInstallerPath = Join-Path -Path $InstallPath -ChildPath 'Install-ClientDebianSSH.ps1'
-Copy-Item -LiteralPath $linuxSshInstallerSource -Destination $linuxSshInstallerPath -Force
-$linuxSshUninstallerSource = Join-Path -Path $PSScriptRoot -ChildPath 'Uninstall-ClientDebianSSH.ps1'
-$linuxSshUninstallerPath = Join-Path -Path $InstallPath -ChildPath 'Uninstall-ClientDebianSSH.ps1'
-Copy-Item -LiteralPath $linuxSshUninstallerSource -Destination $linuxSshUninstallerPath -Force
-$linuxSshCommonSource = Join-Path -Path $PSScriptRoot -ChildPath 'WilLinuxSshCommon.ps1'
-$linuxSshCommonPath = Join-Path -Path $InstallPath -ChildPath 'WilLinuxSshCommon.ps1'
-Copy-Item -LiteralPath $linuxSshCommonSource -Destination $linuxSshCommonPath -Force
 
-# Install-ClientDebianSSH.ps1 resolves $projectRoot as the parent of its own
-# directory and looks for plink.exe/pscp.exe at $projectRoot\deploy\linux-client.
-# On an installed server the script lives in server-bin (i.e. $InstallPath), so
-# $projectRoot is the WindowsInventoryLite root - the tools must land in a
-# deploy\linux-client folder that is a SIBLING of server-bin. These binaries
-# are git-tracked (see deploy\linux-client\NOTICE), so they are normally
-# present at the source; the copy is still skipped silently when absent,
-# for a source checkout or install package that strips them.
-$linuxSshToolsSourceDir = Join-Path -Path (Split-Path -Parent $PSScriptRoot) -ChildPath 'deploy\linux-client'
-$linuxSshToolsDestDir = Join-Path -Path (Split-Path -Parent $InstallPath) -ChildPath 'deploy\linux-client'
-foreach ($linuxSshToolName in @('plink.exe', 'pscp.exe')) {
-    $linuxSshToolSource = Join-Path -Path $linuxSshToolsSourceDir -ChildPath $linuxSshToolName
-    if (Test-Path -LiteralPath $linuxSshToolSource) {
-        if (-not (Test-Path -LiteralPath $linuxSshToolsDestDir)) {
-            New-Item -ItemType Directory -Path $linuxSshToolsDestDir -Force | Out-Null
-        }
-        Copy-Item -LiteralPath $linuxSshToolSource -Destination (Join-Path -Path $linuxSshToolsDestDir -ChildPath $linuxSshToolName) -Force
-    }
-}
 
-# Mirrors the ClientPackageSourcePath copy below: an install/reinstall that
-# finds a Linux client binary at LinuxClientBinarySourcePath (default
-# build\wil-linux-client, produced by Build-LinuxClient.ps1) copies it - and
-# its .version sidecar - into LinuxClientPackagePath, the same folder
-# RunLinuxClientInstallTarget's -ClientBinaryPath already points at
-# server-side. Absent, this is skipped silently and whatever is already
-# deployed there is left untouched, same contract as the Windows GPO copy.
-if ($LinuxClientBinarySourcePath -and (Test-Path -LiteralPath $LinuxClientBinarySourcePath)) {
-    Copy-Item -LiteralPath $LinuxClientBinarySourcePath -Destination (Join-Path -Path $LinuxClientPackagePath -ChildPath 'wil-linux-client') -Force
-    $linuxClientBinaryVersionSourcePath = "$LinuxClientBinarySourcePath.version"
-    if (Test-Path -LiteralPath $linuxClientBinaryVersionSourcePath) {
-        Copy-Item -LiteralPath $linuxClientBinaryVersionSourcePath -Destination (Join-Path -Path $LinuxClientPackagePath -ChildPath 'wil-linux-client.version') -Force
-    }
-}
 
 $deployScriptSource = Join-Path -Path (Split-Path -Parent $PSScriptRoot) -ChildPath 'deploy\client\Deploy-ClientGpo.ps1'
 $deployScriptBinPath = Join-Path -Path $InstallPath -ChildPath 'Deploy-ClientGpo.ps1'
@@ -1175,47 +1054,16 @@ if (Test-Path -LiteralPath $clientNet40PackagePath) {
     $clientNet40Version = (& $clientNet40PackagePath --version 2>$null | Select-Object -First 1)
 }
 
-# The deployed binary is a Linux ELF executable - it cannot be run on this
-# Windows host to ask its own --version the way the two .NET clients above
-# are. Its .version sidecar (written by Build-LinuxClient.ps1 alongside the
-# binary) is the only source of truth for what's actually deployed, so
-# report that instead - this is what makes a version mismatch (server
-# updated, Linux client package left stale) visible at a glance in this
-# same summary, rather than only discoverable later via the dashboard.
-$linuxClientVersion = $null
-$linuxClientVersionSidecarPath = Join-Path -Path $LinuxClientPackagePath -ChildPath 'wil-linux-client.version'
-if (Test-Path -LiteralPath $linuxClientVersionSidecarPath) {
-    $linuxClientVersion = (Get-Content -LiteralPath $linuxClientVersionSidecarPath -Raw).Trim()
-}
-
 function ConvertTo-ServiceArgValue {
     param([string]$Value)
     return $Value -replace '"', '\"'
 }
 
-# --prefix is deliberately NOT included here, unlike --data/--content/etc.
-# The HTTP and HTTPS ports can both be changed later from the dashboard
-# Settings > Server page (InventoryServer.ApplySlotState, driven by
-# ConfigureServerSettings); that only rewrites ListenPrefix/HttpsPort/
-# EnableHttp in server-config.json, not this service's start command. If
-# --prefix were baked in here too, a plain service restart or reboot would
-# silently revert to whatever port was set at install time. The server reads
-# ListenPrefix/HttpsPort/EnableHttp from --config on every startup instead,
-# same as WebUsername, UseHttps, and the other dashboard-only settings.
-# DataPath/ContentPath/ClientPackagePath/LinuxClientPackagePath/ConfigPath/
-# InstallPath are already validated well above, right after each is fully
-# resolved and before the destructive service-delete/Copy-Item block - see
-# that comment for why validating this late used to leave a half-installed
-# server on a bad value. WinRmInstallerPath/WinRmUninstallerPath/
-# LinuxSshInstallerPath/LinuxSshUninstallerPath are validated here because
-# they do not exist as variables until just above (each is InstallPath, an
-# already-validated safe path, plus a hardcoded literal filename) - still
-# checked explicitly rather than relying on that reasoning silently holding.
 Test-BatchSafeValue -Value $winRmInstallerPath -FieldName 'WinRmInstallerPath'
 Test-BatchSafeValue -Value $winRmUninstallerPath -FieldName 'WinRmUninstallerPath'
-Test-BatchSafeValue -Value $linuxSshInstallerPath -FieldName 'LinuxSshInstallerPath'
-Test-BatchSafeValue -Value $linuxSshUninstallerPath -FieldName 'LinuxSshUninstallerPath'
-$serviceCommand = '"' + (ConvertTo-ServiceArgValue $servicePath) + '" --data "' + (ConvertTo-ServiceArgValue $DataPath) + '" --content "' + (ConvertTo-ServiceArgValue $ContentPath) + '" --client-package "' + (ConvertTo-ServiceArgValue $ClientPackagePath) + '" --linux-client-package "' + (ConvertTo-ServiceArgValue $LinuxClientPackagePath) + '" --winrm-installer "' + (ConvertTo-ServiceArgValue $winRmInstallerPath) + '" --winrm-uninstaller "' + (ConvertTo-ServiceArgValue $winRmUninstallerPath) + '" --linux-ssh-installer "' + (ConvertTo-ServiceArgValue $linuxSshInstallerPath) + '" --linux-ssh-uninstaller "' + (ConvertTo-ServiceArgValue $linuxSshUninstallerPath) + '"'
+
+
+$serviceCommand = '"' + (ConvertTo-ServiceArgValue $servicePath) + '" --data "' + (ConvertTo-ServiceArgValue $DataPath) + '" --content "' + (ConvertTo-ServiceArgValue $ContentPath) + '" --client-package "' + (ConvertTo-ServiceArgValue $ClientPackagePath) + '" --winrm-installer "' + (ConvertTo-ServiceArgValue $winRmInstallerPath) + '" --winrm-uninstaller "' + (ConvertTo-ServiceArgValue $winRmUninstallerPath) + '"'
 $serviceCommand += ' --install-log-retention-days ' + $InstallLogRetentionDays
 $serviceCommand += ' --config "' + (ConvertTo-ServiceArgValue $ConfigPath) + '"'
 
@@ -1226,6 +1074,7 @@ $serviceCommand += ' --config "' + (ConvertTo-ServiceArgValue $ConfigPath) + '"'
 # left out here would otherwise be silently deleted on every rerun.
 $config = @{}
 foreach ($key in $existingConfig.Keys) {
+    if ($key -match "Linux|Ssh|Wsus|SoftwareRepository|SoftwareCheck|WindowsUpdate|ThirdParty|OutboundProxy") { continue }
     $config[$key] = $existingConfig[$key]
 }
 $config.ListenPrefix            = $ListenPrefix
@@ -1233,7 +1082,7 @@ $config.DataPath                = $DataPath
 $config.InstallPath             = $InstallPath
 $config.ContentPath             = $ContentPath
 $config.ClientPackagePath       = $ClientPackagePath
-$config.LinuxClientPackagePath  = $LinuxClientPackagePath
+
 $config.InstallLogRetentionDays = $InstallLogRetentionDays
 $config.Token                   = Protect-Secret -PlainText $Token
 $config.EnrollmentToken         = Protect-Secret -PlainText $EnrollmentToken
@@ -1285,9 +1134,7 @@ if ($clientNet35Version) {
 if ($clientNet40Version) {
     Write-Host "Client package Net40 version: $clientNet40Version"
 }
-if ($linuxClientVersion) {
-    Write-Host "Linux client package version: $linuxClientVersion"
-}
+
 Write-Host "Client action log retention days: $InstallLogRetentionDays"
 if ($DisableHttp) {
     Write-Host "HTTP: disabled"

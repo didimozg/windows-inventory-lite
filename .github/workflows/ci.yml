@@ -1,106 +1,34 @@
 name: CI
-
 on:
   push:
-    branches:
-      - main
+    branches: [main, feature/windows-inventory-only]
   pull_request:
-
 jobs:
   test:
-    name: Test
+    name: Windows inventory
     runs-on: windows-latest
-
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Check dashboard JavaScript
+      - uses: actions/checkout@v4
+      - name: Check dashboard
         shell: pwsh
-        run: node --check server/dashboard/app.js
-
-      # app.js itself had zero behavioral tests before this - only the
-      # syntax check above. This runs the real, unmodified app.js (its one
-      # change for testability is an inert module.exports guard at the very
-      # end, never reached by a real browser) against a minimal stub DOM,
-      # exercising its pure, logic-bearing helper functions for real
-      # instead of just parsing them. See the test file's own comment for
-      # why a hand-rolled stub instead of a jsdom dependency.
-      - name: Run dashboard JavaScript tests
-        shell: pwsh
-        run: node tests/dashboard-logic.test.js
-
-      # Windows PowerShell 5.1 (not pwsh/PowerShell 7): this project's tests
-      # touch System.Web.Extensions types that only resolve via the .NET
-      # Framework GAC, which PowerShell 7's .NET Core runtime doesn't have -
-      # pwsh reproducibly fails the Get-InstallServerMode tests with a
-      # WebResourceAttribute load error unrelated to the code under test.
-      # -SkipPublisherCheck/-Force are needed to replace Windows PowerShell
-      # 5.1's own pre-installed Pester 3.4.0 (different signing cert) with
-      # the modern version this suite requires.
+        run: |
+          node --check server/dashboard/app.js
+          node tests/dashboard-logic.test.js
       - name: Run PowerShell tests
         shell: powershell
         run: |
           Install-Module Pester -Force -Scope CurrentUser -SkipPublisherCheck
           Import-Module Pester -Force
-          Invoke-Pester -Path .\tests\ -CI
-
-      - name: Build server
-        shell: pwsh
+          Invoke-Pester ./tests -CI
+      - name: Build Windows components
+        shell: powershell
+        run: ./src/Build-Server.ps1
+      - name: Run executable self-tests
+        shell: powershell
         run: |
-          .\src\Build-Server.ps1
-          .\build\WindowsInventoryLiteServer.exe --version
-
-      - name: Build client
-        shell: pwsh
-        run: |
-          .\src\Build-Client.ps1 -TargetFramework Net40 -OutputPath .\build\WindowsInventoryLiteClient-net40.exe
-          .\build\WindowsInventoryLiteClient-net40.exe --version
-
-      # The "Run PowerShell tests" step above also runs the C# self-tests
-      # (via SelfTest.Tests.ps1/Pester), but against a server built into an
-      # isolated $TestDrive path with no client exe beside it - two of those
-      # self-tests need a real client exe next to the server-under-test exe
-      # (GetExeVersion spawns the target file with --version; it doesn't
-      # read a PE version resource, so nothing can fake this cheaply) and
-      # silently skip their own real work there via their own File.Exists
-      # guard. This step is the actual gate for those two tests: by now
-      # build\ has the real server plus both real client targets (Build-
-      # Server.ps1 builds net35/net40 as a side effect, and the step above
-      # adds a second net40 build via the standalone Build-Client.ps1 path),
-      # so --self-test here exercises what the isolated Pester run cannot.
-      #
-      # Also runs the client's own --self-test (added 2026-09-14) against
-      # both built targets - the client had no automated tests of its own
-      # at all before that, the exact gap that let the 0.61.1 wire-format
-      # regression break self-update fleet-wide before a live test caught
-      # it. Both targets are self-tested, not just one, since both are
-      # already sitting in build\ regardless of this step.
-      - name: Run self-tests against the real build
-        shell: pwsh
-        run: |
-          .\build\WindowsInventoryLiteServer.exe --self-test
-          if ($LASTEXITCODE -ne 0) {
-            throw "Server self-tests failed against the real build (exit code $LASTEXITCODE)"
-          }
-          .\build\WindowsInventoryLiteClient-net40.exe --self-test
-          if ($LASTEXITCODE -ne 0) {
-            throw "Windows client (net40) self-tests failed against the real build (exit code $LASTEXITCODE)"
-          }
-          .\build\WindowsInventoryLiteClient-net35.exe --self-test
-          if ($LASTEXITCODE -ne 0) {
-            throw "Windows client (net35) self-tests failed against the real build (exit code $LASTEXITCODE)"
-          }
-
-      # windows-latest GitHub-hosted runners ship with Go preinstalled - no
-      # actions/setup-go step needed. This doesn't rebuild/recommit
-      # linux-client/prebuilt/wil-linux-client (that stays a deliberate
-      # human step, see the Pester staleness check above) - it only proves
-      # the current Go source still builds, vets, and passes its own tests.
-      - name: Build and test Linux client
-        shell: pwsh
-        working-directory: linux-client
-        run: |
-          go build ./...
-          go vet ./...
-          go test ./...
+          ./build/WindowsInventoryLiteServer.exe --self-test
+          if ($LASTEXITCODE -ne 0) { throw 'Server self-tests failed' }
+          ./build/WindowsInventoryLiteClient-net35.exe --self-test
+          if ($LASTEXITCODE -ne 0) { throw 'Net35 client self-tests failed' }
+          ./build/WindowsInventoryLiteClient-net40.exe --self-test
+          if ($LASTEXITCODE -ne 0) { throw 'Net40 client self-tests failed' }

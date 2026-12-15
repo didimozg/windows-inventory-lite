@@ -1,4 +1,4 @@
-#requires -Version 2.0
+﻿#requires -Version 2.0
 
 [CmdletBinding()]
 param(
@@ -31,14 +31,6 @@ param(
     [Parameter()]
     [ValidateRange(1, 24)]
     [int]$IntervalHours = 6,
-
-    # How often the client polls for assigned software-distribution jobs
-    # (Windows Updates / Third-Party Software catalogs). Independent of
-    # -IntervalHours: the client runs the two on separate timers. Default
-    # matches the client binary's own default.
-    [Parameter()]
-    [ValidateRange(1, 24)]
-    [int]$SoftwareCheckIntervalHours = 6,
 
     [Parameter()]
     [ValidateNotNullOrEmpty()]
@@ -218,17 +210,6 @@ function Get-ExeVersion {
     }
 
     try {
-        # 2>$null, not 2>&1: $ErrorActionPreference = 'Stop' (set script-wide,
-        # above) plus 2>&1 is the exact combination Install-ClientDebianSSH.ps1
-        # documents turning harmless native-command stderr text into a
-        # terminating error on some PowerShell engine versions (see
-        # Invoke-NativeAllowingStderr there). Get-ExeVersion only needs
-        # stdout - if this ever silently returned $null instead of the real
-        # version, $packageVersion would never equal $installedVersion,
-        # forcing $needsInstall = $true on every run. Discarding stderr
-        # entirely removes that risk outright, which is simpler than routing
-        # through Invoke-NativeAllowingStderr (that helper exists for a case
-        # that DOES need the stderr text).
         return ((& $Path --version 2>$null | Select-Object -First 1) -as [string]).Trim()
     }
     catch {
@@ -268,7 +249,7 @@ function Get-DesiredServiceCommand {
         [string]$ServicePath,
         [string]$Url,
         [int]$Hours,
-        [int]$SoftwareHours = 6,
+
         [string]$OutputDirectory,
         [string]$DebugLogPath,
         [switch]$RequireHttpsSelfUpdate,
@@ -276,15 +257,7 @@ function Get-DesiredServiceCommand {
         [switch]$RequireSignedSelfUpdate
     )
 
-    # The ingestion token is deliberately NOT accepted as a parameter here: it
-    # goes into the service's registry Environment value (see
-    # Get/Set-ServiceEnvironmentToken below) instead of this command line. A
-    # binPath= argument ends up in HKLM\SYSTEM\CurrentControlSet\Services\<name>\
-    # ImagePath, which `sc qc <name>` / Win32_Service.PathName expose to any
-    # authenticated local user - the same class of exposure the Linux client's
-    # EnvironmentFile switch (New-SystemdEnvFile, Install-ClientDebianSSH.ps1)
-    # already avoids.
-    $command = '"' + (ConvertTo-ServiceArgValue $ServicePath) + '" --server-url "' + (ConvertTo-ServiceArgValue $Url) + '" --interval-hours ' + $Hours + ' --software-check-interval-hours ' + $SoftwareHours
+    $command = '"' + (ConvertTo-ServiceArgValue $ServicePath) + '" --server-url "' + (ConvertTo-ServiceArgValue $Url) + '" --interval-hours ' + $Hours
     $command += ' --output "' + (ConvertTo-ServiceArgValue $OutputDirectory) + '"'
     $command += ' --debug-log-path "' + (ConvertTo-ServiceArgValue $DebugLogPath) + '"'
     if ($RequireHttpsSelfUpdate) {
@@ -419,9 +392,7 @@ function Set-ServiceEnvironmentToken {
 # subkeys inherit BUILTIN\Users: ReadKey from their parent by default -
 # verified live on a real Windows 10 box - which otherwise lets ANY local
 # user read WIL_INGESTION_TOKEN out of this key's Environment value and
-# use it to authenticate to the server (including pulling the
-# software-repository share password in plaintext via
-# GET /api/v1/client/software-repository-connection). Uses well-known
+# use it to authenticate to the server. Uses well-known
 # SIDs, not literal 'Administrators'/'SYSTEM' strings, for the same
 # non-English-locale reason Set-RestrictedFileAcl documents.
 # -ServiceRegistryRoot defaults to the real Services key but is overridable
@@ -604,7 +575,7 @@ if ($MyInvocation.InvocationName -ne '.') {
     # at best, an unnecessary forced service stop/reinstall at worst.
     # $null (same as before) when no exe exists yet - the fresh-install case.
     $installedVersion = Get-ExeVersion -Path $servicePath
-    $desiredCommand = Get-DesiredServiceCommand -ServicePath $servicePath -Url $ServerUrl -Hours $IntervalHours -SoftwareHours $SoftwareCheckIntervalHours -OutputDirectory $InstallPath -DebugLogPath $debugLogPath -RequireHttpsSelfUpdate:$RequireHttpsSelfUpdate -AllowHttpSelfUpdateFallback:$AllowHttpSelfUpdateFallback -RequireSignedSelfUpdate:$RequireSignedSelfUpdate
+    $desiredCommand = Get-DesiredServiceCommand -ServicePath $servicePath -Url $ServerUrl -Hours $IntervalHours  -OutputDirectory $InstallPath -DebugLogPath $debugLogPath -RequireHttpsSelfUpdate:$RequireHttpsSelfUpdate -AllowHttpSelfUpdateFallback:$AllowHttpSelfUpdateFallback -RequireSignedSelfUpdate:$RequireSignedSelfUpdate
     $currentCommand = Get-ServiceBinaryPath
     $serviceExists = Test-ServiceExists
     $needsInstall = $Force -or (-not $serviceExists) -or ($packageVersion -ne $installedVersion) -or ($currentCommand -ne $desiredCommand)

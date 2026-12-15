@@ -22,7 +22,7 @@ namespace WindowsInventoryLite
                 {
                     try
                     {
-                        for (int i = 0; i < 40; i++) second.UpdateLearnedState(delegate(Dictionary<string, object> state) { state["wsusScannedCabHash"] = i.ToString(); });
+                        for (int i = 0; i < 40; i++) second.UpdateLearnedState(delegate(Dictionary<string, object> state) { state["lastAcceptedReport"] = i.ToString(); });
                     }
                     catch (Exception ex) { failure = ex; }
                 });
@@ -31,8 +31,8 @@ namespace WindowsInventoryLite
                 worker.Join();
                 if (failure != null) return failure.Message;
                 Dictionary<string, object> saved = first.LoadLearnedState();
-                if (!saved.ContainsKey("intervalHours") || !saved.ContainsKey("wsusScannedCabHash")) return "Concurrent updates lost a field.";
-                if (Convert.ToInt32(saved["intervalHours"]) != 40 || Convert.ToString(saved["wsusScannedCabHash"]) != "39") return "The final update was not persisted.";
+                if (!saved.ContainsKey("intervalHours") || !saved.ContainsKey("lastAcceptedReport")) return "Concurrent updates lost a field.";
+                if (Convert.ToInt32(saved["intervalHours"]) != 40 || Convert.ToString(saved["lastAcceptedReport"]) != "39") return "The final update was not persisted.";
                 // Check our GUID-named files, excluding ReplaceFile's transient ~RF files.
                 foreach (string path in Directory.GetFiles(directory))
                 {

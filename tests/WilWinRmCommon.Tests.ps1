@@ -26,12 +26,6 @@ Describe 'WilWinRmCommon shared functions' {
         }
     }
 
-    # Duplicate coverage of the same shared function, carried over from
-    # Uninstall-ClientWinRM.Tests.ps1's own copy of this test (both scripts
-    # defined byte-identical copies of Test-ValidTrustedHostsEntry before
-    # this consolidation) - kept as a separate It so this consolidation's
-    # before/after It-block count matches exactly, same approach used by the
-    # WilLinuxSshCommon.ps1 extraction.
     It 'Test-ValidTrustedHostsEntry accepts a plain hostname or IPv4 literal (from Uninstall-ClientWinRM.Tests.ps1)' {
         Test-ValidTrustedHostsEntry -TargetComputer 'PC-001' | Should -Be $true
         Test-ValidTrustedHostsEntry -TargetComputer '192.168.1.10' | Should -Be $true

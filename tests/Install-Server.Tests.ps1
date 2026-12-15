@@ -266,74 +266,10 @@ Describe 'Windows Inventory Lite Install-Server config and validation helpers' {
     }
 
     Context 'Test-BatchSafeValue coverage' {
-        It 'rejects a LinuxClientPackagePath containing a cmd.exe metacharacter' {
-            { Test-BatchSafeValue -Value 'C:\pkg & calc.exe' -FieldName 'LinuxClientPackagePath' } | Should -Throw
-        }
 
-        It 'rejects a value containing a percent sign (cmd.exe /c expands %VAR%)' {
-            { Test-BatchSafeValue -Value 'C:\pkg%WINDIR%' -FieldName 'LinuxClientPackagePath' } | Should -Throw
-        }
 
-        It 'accepts an ordinary ProgramData path' {
-            { Test-BatchSafeValue -Value 'C:\ProgramData\WindowsInventoryLite\linux-client-package' -FieldName 'LinuxClientPackagePath' } | Should -Not -Throw
-        }
-    }
-}
 
-# Install-Server.ps1 falls back to the git-tracked linux-client/prebuilt/
-# binary on machines without the Go toolchain (see the "No Go toolchain"
-# branch there) - this only helps if that committed binary is actually kept
-# current. Nothing else catches a version bumped in Build-LinuxClient.ps1
-# without a matching rebuild+recommit, since the fallback path only runs on
-# a machine without Go, where nobody would notice a stale version until an
-# admin happens to compare it against the dashboard.
-Describe 'Committed Linux client prebuilt binary stays in sync with Build-LinuxClient.ps1' {
-    It 'wil-linux-client.version matches the script''s own default -Version' {
-        $projectRoot = Split-Path -Parent $PSScriptRoot
-        $buildScriptContent = Get-Content -LiteralPath (Join-Path -Path $projectRoot -ChildPath 'src\Build-LinuxClient.ps1') -Raw
-        if ($buildScriptContent -notmatch "\`$Version\s*=\s*'([^']+)'") {
-            throw "Could not find a `$Version default in Build-LinuxClient.ps1 - has its param() block changed shape?"
-        }
-        $scriptDefaultVersion = $Matches[1]
 
-        $versionFilePath = Join-Path -Path $projectRoot -ChildPath 'linux-client\prebuilt\wil-linux-client.version'
-        Test-Path -LiteralPath $versionFilePath | Should -Be $true -Because 'linux-client/prebuilt/wil-linux-client.version should be committed to the repo'
-        $committedVersion = (Get-Content -LiteralPath $versionFilePath -Raw).Trim()
 
-        $committedVersion | Should -Be $scriptDefaultVersion -Because 'the committed prebuilt binary must be rebuilt and recommitted whenever Build-LinuxClient.ps1''s default -Version changes, or machines without Go will silently keep shipping an old client'
-    }
-}
-
-# Reproduces a real, user-reported bug: "Just refresh" (re-running the
-# installer with no parameters at all) threw
-# "Cannot validate argument on parameter 'EnrollmentToken'. The argument is
-# null or empty" on every server that had never configured an
-# EnrollmentToken - which is most of them, since enrollment is opt-in.
-# Root cause: PowerShell re-validates a parameter's own attributes on EVERY
-# assignment to that variable within the script, not just at initial
-# binding. -EnrollmentToken is reassigned further down to the saved config
-# value (`$EnrollmentToken = $savedEnrollmentToken`), which is routinely
-# empty/absent - unlike -Token, there is no auto-generate fallback to
-# guarantee a non-empty result here (see Resolve-InstallToken above, which
-# is exactly why -Token's own [ValidateNotNullOrEmpty()] never hits this).
-# A behavioral Pester test would need to invoke the real param block, which
-# Install-Server.ps1 cannot safely support (no dot-source guard - see this
-# file's own opening comment) - this is a structural AST check instead,
-# directly on the shipped param() block, so re-adding the attribute to this
-# one parameter fails the test immediately regardless of how it happens.
-Describe 'Windows Inventory Lite Install-Server EnrollmentToken parameter attributes' {
-    It 'does NOT have [ValidateNotNullOrEmpty()] on -EnrollmentToken (it is routinely reassigned to an empty value on a parameterless refresh)' {
-        $scriptPath = Join-Path -Path (Split-Path -Parent $PSScriptRoot) -ChildPath 'src\Install-Server.ps1'
-        $scriptContent = Get-Content -LiteralPath $scriptPath -Raw
-        $tokens = $null
-        $errors = $null
-        $ast = [System.Management.Automation.Language.Parser]::ParseInput($scriptContent, [ref]$tokens, [ref]$errors)
-
-        $paramBlock = $ast.ParamBlock
-        $enrollmentTokenParam = $paramBlock.Parameters | Where-Object { $_.Name.VariablePath.UserPath -eq 'EnrollmentToken' }
-        $enrollmentTokenParam | Should -Not -BeNullOrEmpty -Because 'the -EnrollmentToken parameter should still exist in Install-Server.ps1''s param() block'
-
-        $validationAttributeNames = $enrollmentTokenParam.Attributes | Where-Object { $_ -is [System.Management.Automation.Language.AttributeAst] } | ForEach-Object { $_.TypeName.Name }
-        $validationAttributeNames | Should -Not -Contain 'ValidateNotNullOrEmpty'
     }
 }

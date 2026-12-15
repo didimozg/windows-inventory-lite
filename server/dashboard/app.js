@@ -1,31 +1,12 @@
 (function () {
   const inventoryViews = ['clients', 'software', 'hardware'];
-  const linuxInventoryViews = ['linuxServices'];
-  // Views whose rendered content depends on state.linuxClients, so the 30s
-  // poll keeps Linux data fresh while one of them is open. Deliberately a
-  // separate list from linuxInventoryViews, which drives the search box and
-  // the "Generated:" line and must stay limited to the Linux-only inventory
-  // table - the Dashboard reads Linux data but is not an inventory view,
-  // and the merged Clients/Hardware views are already covered for search
-  // purposes by inventoryViews.
-  const linuxDataViews = ['clients', 'linuxServices', 'dashboard', 'hardware'];
+
+
   const state = {
-    clients: [], linuxClients: [], ...getInitialViewState(), installJobId: null, installPollTimer: null, installJobs: [],
-    // Which job's per-target detail is currently shown in History & Logs >
-    // Task History > Agent Push's shared #installHistoryJobDetail panel - up to three jobs
-    // (install/uninstall, Windows update push, Linux update push) can be
-    // polling concurrently, but only one is ever rendered at a time. Set
-    // by clicking a row in the history table, or automatically when a new
-    // job is started (see startClientActionJob/startMergedUpdatesPush/
-    // trustHostKeyAndRetry).
+    clients: [],  ...getInitialViewState(), installJobId: null, installPollTimer: null, installJobs: [],
     installHistorySelectedJobId: null,
     updateJobId: null, updatePollTimer: null,
-    // Last cab-status payload rendered by renderWsusCabStatus, kept so
-    // triggerWsusCabDownloadNow can tell "the attempt that just finished"
-    // apart from whatever attempt was already recorded before this click -
-    // comparing server-issued lastAttemptUtc values, never the browser's
-    // own clock, which could be skewed relative to the server's.
-    wsusCabStatus: null, wsusDownloadPollTimer: null,
+
     // Keyed "platform|target" (matches a row checkbox's own dataset), not
     // DOM checkbox state - renderMergedUpdatesTable rebuilds updatesBody's
     // innerHTML from scratch on every page change/sort/poll refresh, which
@@ -52,35 +33,10 @@
     clientsLoadFailed: false,
     licenses: [], editingLicenseId: null, licenseFormComputers: [],
     licenseKeySources: [], editingLicenseKeySourceId: null,
-    windowsUpdates: [], editingWindowsUpdateId: null,
-    wsusMissingSummary: [],
-    thirdPartySoftware: [], editingThirdPartySoftwareId: null,
+
     revealedLicenseKeys: {},
-    // Rows checked in the Clients table for the bulk "Install Windows
-    // updates on selected"/"Install third-party software on selected" and
-    // "Rescan WSUS on selected" actions, keyed by client.computerName - same
-    // raw value data-install-windows-updates-now/data-delete-client already
-    // key on, not safeId()'s DOM-safe hash used elsewhere on the row purely
-    // for expand/collapse wiring. Windows-only: the checkbox itself only
-    // renders for Windows rows (see checkboxCell in renderClientsTable),
-    // mirroring the per-row "Install Windows updates now"/"Install
-    // third-party software now" buttons - forceImmediateWindowsUpdateCheck/
-    // forceImmediateThirdPartySoftwareCheck are only ever read/cleared by
-    // the Windows-facing ReceiveInventory/SendWindowsUpdateJobs/
-    // SendThirdPartySoftwareJobs handlers on the server, never by
-    // ReceiveLinuxInventory, so a Linux hostname must never end up in this
-    // Set. Unlike selectedUpdates below, there is no
-    // cross-page "select all matching" here - the header checkbox only ever
-    // toggles the currently rendered page's rows, so a plain persistent Set
-    // (surviving sort/filter/page changes, cleared in deleteClient - the
-    // same cleanup call in deleteLinuxClient is now a permanent no-op, left
-    // in place as a harmless safety net rather than removed) is all this
-    // needs.
     selectedClients: new Set(),
     sort: {
-      // 'name', not 'computerName': the Clients table is cross-platform
-      // now, and its Computer column shows clientDisplayName() - Windows'
-      // computerName or Linux' hostname. See allClientSortValue.
       clients: { key: 'name', dir: 1 },
       software: { key: 'name', dir: 1 },
       // Sorts the software list inside a Windows client's expanded detail
@@ -88,34 +44,28 @@
       // per-client - same convention as software/licenses above (one sort
       // order for the whole logical table, not one per row/group).
       clientSoftware: { key: 'name', dir: 1 },
-      // hwCpu/hwDisk/hwRam drive the single cross-platform Hardware view -
-      // these were always per-table, never per-platform, so the merged view
-      // reuses them and the former linuxHw* keys are gone.
       hwCpu: { key: 'name', dir: 1 },
       hwDisk: { key: 'model', dir: 1 },
       hwRam: { key: 'totalMb', dir: -1 },
       licenses: { key: 'name', dir: 1 },
       licenseKeySources: { key: 'product', dir: 1 },
       licensesKeys: { key: 'computer', dir: 1 },
-      linuxServices: { key: 'name', dir: 1 },
+
       ingestionRejections: { key: 'timestampUtc', dir: -1 },
-      // Sorts the merged Deploy > Updates table (Windows + Linux outdated
-      // clients combined) - same per-view-key convention as every other
-      // table above.
       updates: { key: 'computerName', dir: 1 },
       // Most-affected-first by default - the most actionable read of "which
       // missing update should I prioritize" without the admin sorting first.
-      windowsUpdatesMissing: { key: 'machineCount', dir: -1 },
-      windowsUpdatesCatalog: { key: 'name', dir: 1 }
+
+
     },
-    page: { clients: 1, software: 1, hwCpu: 1, hwDisk: 1, hwRam: 1, linuxServices: 1, updates: 1, ingestionRejections: 1, licensesKeys: 1 },
+    page: { clients: 1, software: 1, hwCpu: 1, hwDisk: 1, hwRam: 1,  updates: 1, ingestionRejections: 1, licensesKeys: 1 },
     // clients/software start at a reasonable fallback and are corrected to
     // the real viewport-fitting value the first time their table becomes
     // visible (see computeLiveRowsPerPage/recalculateActivePagination).
     // hwCpu/hwDisk/hwRam are fixed (see HW_PAGE_SIZE) - the three Hardware
     // sub-tables render stacked in one view and are rarely large enough to
     // need viewport-adaptive sizing.
-    pageSize: { clients: 20, software: 20, hwCpu: 20, hwDisk: 20, hwRam: 20, linuxServices: 20, updates: 20, ingestionRejections: 20, licensesKeys: 20 },
+    pageSize: { clients: 20, software: 20, hwCpu: 20, hwDisk: 20, hwRam: 20,  updates: 20, ingestionRejections: 20, licensesKeys: 20 },
     // Prefixed keys ('client:'/'software:'/'hw:' + id) so the three
     // separate data-*-details attribute namespaces can't collide in one
     // Set. Drives each render function's initial hidden/visible class for
@@ -125,10 +75,6 @@
     // just the one that happened to be showing when the row was expanded.
     expandedDetails: new Set(),
     ingestionRejectionEntries: [],
-    // Keyed per consuming view, same convention as state.sort/state.page/
-    // state.pageSize. 'all' | 'windows' | 'linux'. The keys are literally
-    // view names, so renderOsFilterActive can repaint the one shared pill
-    // from state.osFilter[state.view] when the user switches pages.
     osFilter: { hardware: 'all', clients: 'all' }
   };
 
@@ -143,15 +89,6 @@
     return document.getElementById(id);
   }
 
-  // Shows whether a write-only password field (AD password, Linux update
-  // password, Windows Client updates password) currently has a saved
-  // value, as classic dots - without ever revealing the value or its real
-  // length (the dot count here is fixed, not derived from the actual
-  // password). Only ever touches .placeholder, never .value, so there is
-  // no path where this indicator could itself be submitted and overwrite
-  // the real saved password. emptyPlaceholder is restored when a
-  // previously-saved password is cleared without a full page reload (e.g.
-  // "Delete saved credentials").
   function applyPasswordPlaceholder(inputId, hasPassword, emptyPlaceholder) {
     byId(inputId).placeholder = hasPassword ? '••••••••' : emptyPlaceholder;
   }
@@ -192,73 +129,21 @@
     });
   }
 
-  // Returns { view, subview }. Settings remains a consolidated destination
-  // (see docs/superpowers/specs/2026-08-12-dashboard-ui-redesign-design.md,
-  // decision 7) - every hash that used to point at one of the 3 old
-  // Settings pages now resolves to 'settings' plus a subview. The old
-  // Deploy destination was later split into 3 standalone views, then
-  // merged back into a single 'agentActions' view with an
-  // actions/push/package subview once its Actions/Push & Schedule/Agent
-  // updates buttons consolidated into the Operations dropdown's Agent
-  // Actions destination. Old hashes are kept as aliases (matching this
-  // function's existing #linux-hardware precedent) so bookmarks/links
-  // still land correctly; settings-*/agent-actions-*/software-* are the
-  // new canonical hashes setView itself produces going forward.
   function getInitialViewState() {
-    const hash = window.location.hash.replace(/^#/, '').toLowerCase();
-    if (hash === 'clients') return { view: 'clients', subview: null };
-    if (hash === 'software') return { view: 'software', subview: null };
-    if (hash === 'hardware' || hash === 'linux-hardware') return { view: 'hardware', subview: null };
-    if (hash === 'licenses') return { view: 'licenses', subview: 'catalog' };
+    const hash = window.location.hash.slice(1).toLowerCase();
+    if (['clients', 'hardware', 'software'].includes(hash)) return { view: hash, subview: null };
+    if (hash.startsWith('licenses')) return { view: 'licenses', subview: hash.endsWith('keys') ? 'keys' : 'catalog' };
     if (hash === 'licensekeysources') return { view: 'licenses', subview: 'sources' };
-    if (hash === 'licenses-keys') return { view: 'licenses', subview: 'keys' };
-    if (hash === 'software-catalog-windows-missing' || hash === 'windowsupdates') return { view: 'softwareCatalog', subview: 'windowsUpdates-missing' };
-    if (hash === 'software-catalog-windows-catalog' || hash === 'windowsupdates-catalog') return { view: 'softwareCatalog', subview: 'windowsUpdates-catalog' };
-    if (hash === 'software-catalog-thirdparty' || hash === 'thirdpartysoftware') return { view: 'softwareCatalog', subview: 'thirdParty' };
-    if (hash === 'task-history' || hash === 'software-history' || hash === 'softwarejobhistory') return { view: 'taskHistory', subview: 'software' };
-    if (hash === 'task-history-agent-push' || hash === 'logging-installs') return { view: 'taskHistory', subview: 'agentPush' };
-    if (hash === 'task-history-wsus-downloads' || hash === 'software-history-wsusdownloads' || hash === 'logging-wsusdownloads') return { view: 'taskHistory', subview: 'wsusDownloads' };
-    if (hash === 'system-logs-debug' || hash === 'logging-debug') return { view: 'systemLogs', subview: 'debug' };
-    if (hash === 'system-logs' || hash === 'logging') return { view: 'systemLogs', subview: 'ingestion' };
-    // #linux-clients / #linux are kept as aliases of the merged Clients
-    // page (same backward-compat pattern as #linux-hardware above and
-    // #certificate below) - old bookmarks land on Clients, unfiltered.
-    if (hash === 'linux-clients' || hash === 'linux') return { view: 'clients', subview: null };
-    if (hash === 'linux-services') return { view: 'linuxServices', subview: null };
-    if (hash === 'agent-actions' || hash === 'fleet-actions' || hash === 'deploy' || hash === 'deploy-actions' || hash === 'client-actions' || hash === 'actions' || hash === 'install' || hash === 'linux-client-actions') return { view: 'agentActions', subview: 'actions' };
-    if (hash === 'agent-actions-push' || hash === 'software-push' || hash === 'deploy-updates' || hash === 'client-updates' || hash === 'updates' || hash === 'linux-client-updates') return { view: 'agentActions', subview: 'push' };
-    if (hash === 'agent-actions-package' || hash === 'fleet-agent-updates' || hash === 'deploy-package' || hash === 'client-package' || hash === 'package') return { view: 'agentActions', subview: 'package' };
-    // Old #settings/#settings-general/#general hashes land on Server (the
-    // new first tab) rather than disappearing - same backward-compat
-    // convention as every other retired hash in this function.
-    if (hash === 'settings' || hash === 'settings-general' || hash === 'general' || hash === 'settings-server') return { view: 'settings', subview: 'server' };
-    if (hash === 'settings-windows') return { view: 'settings', subview: 'windows' };
-    if (hash === 'settings-linux') return { view: 'settings', subview: 'linux' };
-    if (hash === 'settings-security' || hash === 'settings-certificate' || hash === 'certificate' || hash === 'settings-admin-password' || hash === 'admin-password' || hash === 'admin') return { view: 'settings', subview: 'security' };
-    if (hash === 'settings-credentials') return { view: 'settings', subview: 'credentials' };
+    if (hash.startsWith('agent-actions')) return { view: 'agentActions', subview: hash.endsWith('package') ? 'package' : hash.endsWith('push') ? 'push' : 'actions' };
+    if (hash.startsWith('settings')) return { view: 'settings', subview: ['security', 'credentials', 'windows'].find(x => hash.endsWith(x)) || 'server' };
+    if (hash.startsWith('system-logs')) return { view: 'systemLogs', subview: hash.endsWith('debug') ? 'debug' : 'ingestion' };
+    if (hash.startsWith('task-history')) return { view: 'taskHistory', subview: 'agentPush' };
     return { view: 'dashboard', subview: null };
   }
 
-  // View -> canonical hash. Settings maps through its subview; agentActions
-  // (the former Deploy views) also maps through its subview; linuxServices
-  // keeps its existing multi-word hash; everything else's hash equals its
-  // view name unchanged (the merged Clients page falls through to the
-  // default and produces 'clients').
   function computeHashForView(view, subview) {
-    if (view === 'agentActions') return subview === 'push' ? 'agent-actions-push' : subview === 'package' ? 'agent-actions-package' : 'agent-actions';
-    if (view === 'settings') {
-      if (subview === 'security') return 'settings-security';
-      if (subview === 'credentials') return 'settings-credentials';
-      if (subview === 'windows') return 'settings-windows';
-      if (subview === 'linux') return 'settings-linux';
-      return 'settings-server';
-    }
-    if (view === 'licenses') return subview === 'sources' ? 'licensekeysources' : subview === 'keys' ? 'licenses-keys' : 'licenses';
-    if (view === 'softwareCatalog') return subview === 'windowsUpdates-catalog' ? 'software-catalog-windows-catalog' : subview === 'thirdParty' ? 'software-catalog-thirdparty' : 'software-catalog-windows-missing';
-    if (view === 'systemLogs') return subview === 'debug' ? 'system-logs-debug' : 'system-logs';
-    if (view === 'taskHistory') return subview === 'agentPush' ? 'task-history-agent-push' : subview === 'wsusDownloads' ? 'task-history-wsus-downloads' : 'task-history';
-    if (view === 'linuxServices') return 'linux-services';
-    return view;
+    const prefixes = { agentActions: 'agent-actions', systemLogs: 'system-logs', taskHistory: 'task-history' };
+    return (prefixes[view] || view) + (subview ? '-' + subview : '');
   }
 
   function loadSystemLogsSubviewData(subview) {
@@ -266,118 +151,51 @@
     if (subview === 'debug') loadDebugLog();
   }
 
-  function loadTaskHistorySubviewData(subview) {
-    if (subview === 'software') loadSoftwareJobHistory();
-    if (subview === 'agentPush') loadInstallHistory();
-    if (subview === 'wsusDownloads') loadWsusDownloadLog();
-  }
+  function loadTaskHistorySubviewData() { loadInstallHistory(); }
 
   function loadLicensesSubviewData(subview) {
     if (subview === 'catalog') loadLicenses();
     if (subview === 'sources') loadLicenseKeySources();
   }
 
-  function loadSoftwareCatalogSubviewData(subview) {
-    // The Missing-updates row template's "already in catalog" badge
-    // (isKbAlreadyInCatalog) cross-references state.windowsUpdates, which
-    // otherwise only gets loaded by visiting the Catalog subview - without
-    // this, the badge would silently never appear on a fresh page load.
-    if (subview === 'windowsUpdates-missing') { loadWsusMissingSummary(); loadWindowsUpdates(); }
-    if (subview === 'windowsUpdates-catalog') { loadWindowsUpdates(); loadWindowsUpdateDiscovered(); loadWindowsUpdateAutoCreateSetting(); }
-    if (subview === 'thirdParty') { loadThirdPartySoftware(); loadThirdPartySoftwareDiscovered(); }
-  }
-
   function loadAgentActionsSubviewData(subview) {
-    if (subview === 'actions') { loadInstallPreferredSubnet(); }
-    if (subview === 'push') { loadClientUpdates(); loadClientUpdateCredentials(); loadClientUpdateSchedule(); loadLinuxClientUpdates(); loadLinuxUpdateSchedule(); }
-    if (subview === 'package') { loadPackageStatus(); loadLinuxPackageStatus(); }
+    if (subview === 'actions') {  }
+    if (subview === 'push') { loadClientUpdates(); loadClientUpdateCredentials(); loadClientUpdateSchedule();   }
+    if (subview === 'package') { loadPackageStatus();  }
   }
 
   function loadSettingsSubviewData(subview) {
-    if (subview === 'server') { loadServerSettings(); loadIngestionTokenStatus(); loadEnrollmentTokenStatus(); loadClientTokens(); loadOutboundProxySettings(); }
-    if (subview === 'windows') { loadWindowsSettings(); loadWsusCabStatus(); loadWsusDownloadSchedule(); }
-    if (subview === 'linux') { loadLinuxSettings(); }
-    if (subview === 'credentials') { loadClientUpdateCredentials(); loadSoftwareRepositoryCredentials(); loadLinuxUpdateCredentials(); loadLinuxSshToolsStatus(); }
+    if (subview === 'server') { loadServerSettings(); loadIngestionTokenStatus(); loadEnrollmentTokenStatus(); loadClientTokens();  }
+    if (subview === 'windows') { loadWindowsSettings();   }
+    {}
+    if (subview === 'credentials') { loadClientUpdateCredentials();    }
     if (subview === 'security') { loadCertificateStatus(); loadCertificateHistory(); loadAdminPasswordStatus(); loadLoginLockoutSettings(); }
   }
 
   function setView(view, subview) {
-    state.view = view;
-    state.subview = subview || null;
-    const hash = computeHashForView(view, subview);
-    if (window.location.hash.replace(/^#/, '') !== hash) {
-      window.location.hash = hash;
-      return;
-    }
-    render();
-    if (view === 'agentActions') loadAgentActionsSubviewData(state.subview);
+    const defaults = { settings: 'server', licenses: 'catalog', agentActions: 'actions', systemLogs: 'ingestion', taskHistory: 'agentPush' };
+    const allowed = {settings:['server','security','credentials','windows'],licenses:['catalog','sources','keys'],agentActions:['actions','push','package'],systemLogs:['ingestion','debug'],taskHistory:['agentPush']};
+    state.view = view; state.subview = allowed[view] && allowed[view].includes(subview) ? subview : defaults[view] || null;
+    window.location.hash = computeHashForView(state.view, state.subview);
     if (view === 'settings') loadSettingsSubviewData(state.subview);
     if (view === 'licenses') loadLicensesSubviewData(state.subview);
-    if (view === 'softwareCatalog') loadSoftwareCatalogSubviewData(state.subview);
+    if (view === 'agentActions') loadAgentActionsSubviewData(state.subview);
     if (view === 'systemLogs') loadSystemLogsSubviewData(state.subview);
-    if (view === 'taskHistory') loadTaskHistorySubviewData(state.subview);
-    // 'clients' and 'hardware' are in this list because both merged views
-    // read Linux data too - opening either tab re-fetches it rather than
-    // waiting up to 30s for the next poll tick.
-    if (view === 'clients' || view === 'linuxServices' || view === 'hardware') loadLinuxClients();
-    // renderSoftwareTable's License-button column (findLicenseForSoftware)
-    // depends on state.licenses, which otherwise only refreshes when the
-    // Licenses tab itself is visited - without this, a license added or
-    // renamed earlier in the session stays invisible to the Software
-    // table's own matching until the admin happens to open Licenses again,
-    // which can make a still-showing License button open "add" instead of
-    // the actual record it looks like it should edit.
-    if (view === 'software') loadLicenses();
+    if (view === 'taskHistory') loadInstallHistory();
+    render();
   }
 
   function renderSubtabStrips() {
-    byId('settingsSubtabs').classList.toggle('hidden', state.view !== 'settings');
-    byId('settingsSubtabServer').classList.toggle('active', state.view === 'settings' && state.subview === 'server');
-    byId('settingsSubtabServer').setAttribute('aria-selected', String(state.view === 'settings' && state.subview === 'server'));
-    byId('settingsSubtabWindows').classList.toggle('active', state.view === 'settings' && state.subview === 'windows');
-    byId('settingsSubtabWindows').setAttribute('aria-selected', String(state.view === 'settings' && state.subview === 'windows'));
-    byId('settingsSubtabLinux').classList.toggle('active', state.view === 'settings' && state.subview === 'linux');
-    byId('settingsSubtabLinux').setAttribute('aria-selected', String(state.view === 'settings' && state.subview === 'linux'));
-    byId('settingsSubtabSecurity').classList.toggle('active', state.view === 'settings' && state.subview === 'security');
-    byId('settingsSubtabSecurity').setAttribute('aria-selected', String(state.view === 'settings' && state.subview === 'security'));
-    byId('settingsSubtabCredentials').classList.toggle('active', state.view === 'settings' && state.subview === 'credentials');
-    byId('settingsSubtabCredentials').setAttribute('aria-selected', String(state.view === 'settings' && state.subview === 'credentials'));
-    byId('licensesSubtabs').classList.toggle('hidden', state.view !== 'licenses');
-    byId('licensesSubtabCatalog').classList.toggle('active', state.view === 'licenses' && state.subview === 'catalog');
-    byId('licensesSubtabCatalog').setAttribute('aria-selected', String(state.view === 'licenses' && state.subview === 'catalog'));
-    byId('licensesSubtabSources').classList.toggle('active', state.view === 'licenses' && state.subview === 'sources');
-    byId('licensesSubtabSources').setAttribute('aria-selected', String(state.view === 'licenses' && state.subview === 'sources'));
-    byId('licensesSubtabKeys').classList.toggle('active', state.view === 'licenses' && state.subview === 'keys');
-    byId('licensesSubtabKeys').setAttribute('aria-selected', String(state.view === 'licenses' && state.subview === 'keys'));
-    byId('softwareCatalogSubtabs').classList.toggle('hidden', state.view !== 'softwareCatalog');
-    byId('softwareCatalogSubtabWindowsUpdates').classList.toggle('active', state.view === 'softwareCatalog' && state.subview.indexOf('windowsUpdates') === 0);
-    byId('softwareCatalogSubtabWindowsUpdates').setAttribute('aria-selected', String(state.view === 'softwareCatalog' && state.subview.indexOf('windowsUpdates') === 0));
-    byId('softwareCatalogSubtabThirdParty').classList.toggle('active', state.view === 'softwareCatalog' && state.subview === 'thirdParty');
-    byId('softwareCatalogSubtabThirdParty').setAttribute('aria-selected', String(state.view === 'softwareCatalog' && state.subview === 'thirdParty'));
-    byId('windowsUpdatesSubtabs').classList.toggle('hidden', !(state.view === 'softwareCatalog' && state.subview.indexOf('windowsUpdates') === 0));
-    byId('windowsUpdatesSubtabMissing').classList.toggle('active', state.view === 'softwareCatalog' && state.subview === 'windowsUpdates-missing');
-    byId('windowsUpdatesSubtabMissing').setAttribute('aria-selected', String(state.view === 'softwareCatalog' && state.subview === 'windowsUpdates-missing'));
-    byId('windowsUpdatesSubtabCatalog').classList.toggle('active', state.view === 'softwareCatalog' && state.subview === 'windowsUpdates-catalog');
-    byId('windowsUpdatesSubtabCatalog').setAttribute('aria-selected', String(state.view === 'softwareCatalog' && state.subview === 'windowsUpdates-catalog'));
-    byId('agentActionsSubtabs').classList.toggle('hidden', state.view !== 'agentActions');
-    byId('agentActionsSubtabActions').classList.toggle('active', state.view === 'agentActions' && state.subview === 'actions');
-    byId('agentActionsSubtabActions').setAttribute('aria-selected', String(state.view === 'agentActions' && state.subview === 'actions'));
-    byId('agentActionsSubtabPush').classList.toggle('active', state.view === 'agentActions' && state.subview === 'push');
-    byId('agentActionsSubtabPush').setAttribute('aria-selected', String(state.view === 'agentActions' && state.subview === 'push'));
-    byId('agentActionsSubtabPackage').classList.toggle('active', state.view === 'agentActions' && state.subview === 'package');
-    byId('agentActionsSubtabPackage').setAttribute('aria-selected', String(state.view === 'agentActions' && state.subview === 'package'));
-    byId('systemLogsSubtabs').classList.toggle('hidden', state.view !== 'systemLogs');
-    byId('systemLogsSubtabIngestion').classList.toggle('active', state.view === 'systemLogs' && state.subview === 'ingestion');
-    byId('systemLogsSubtabIngestion').setAttribute('aria-selected', String(state.view === 'systemLogs' && state.subview === 'ingestion'));
-    byId('systemLogsSubtabDebug').classList.toggle('active', state.view === 'systemLogs' && state.subview === 'debug');
-    byId('systemLogsSubtabDebug').setAttribute('aria-selected', String(state.view === 'systemLogs' && state.subview === 'debug'));
-    byId('taskHistorySubtabs').classList.toggle('hidden', state.view !== 'taskHistory');
-    byId('taskHistorySubtabSoftware').classList.toggle('active', state.view === 'taskHistory' && state.subview === 'software');
-    byId('taskHistorySubtabSoftware').setAttribute('aria-selected', String(state.view === 'taskHistory' && state.subview === 'software'));
-    byId('taskHistorySubtabAgentPush').classList.toggle('active', state.view === 'taskHistory' && state.subview === 'agentPush');
-    byId('taskHistorySubtabAgentPush').setAttribute('aria-selected', String(state.view === 'taskHistory' && state.subview === 'agentPush'));
-    byId('taskHistorySubtabWsusDownloads').classList.toggle('active', state.view === 'taskHistory' && state.subview === 'wsusDownloads');
-    byId('taskHistorySubtabWsusDownloads').setAttribute('aria-selected', String(state.view === 'taskHistory' && state.subview === 'wsusDownloads'));
+    const strips = {settingsSubtabs: 'settings', licensesSubtabs: 'licenses', systemLogsSubtabs: 'systemLogs', taskHistorySubtabs: 'taskHistory', agentActionsSubtabs: 'agentActions'};
+    for (const [id, view] of Object.entries(strips)) {
+      byId(id).classList.toggle('hidden', state.view !== view);
+      byId(id).querySelectorAll('button').forEach(button => {
+        const key = button.id.replace(/^(settingsSubtab|licensesSubtab|systemLogsSubtab|taskHistorySubtab|agentActionsSubtab)/, '');
+        const normalized = key.charAt(0).toLowerCase() + key.slice(1);
+        const active = normalized === state.subview;
+        button.classList.toggle('active', active); button.setAttribute('aria-selected', String(active));
+      });
+    }
   }
 
   function text(value) {
@@ -402,18 +220,7 @@
     return `<span class="status-dot ${isActivated ? 'status-dot-on' : 'status-dot-off'}" role="img" aria-label="${escapeHtml(text)}" title="${escapeHtml(text)}">${icon}</span>`;
   }
 
-  // Same on/off dot as activationBadge, but for a Linux service's own
-  // active/inactive state (per the client's latest status report) rather
-  // than Windows/Office activation - activationBadge's "Activated"/"Not
-  // detected" wording doesn't fit a service. Previously this column only
-  // rendered anything for the false case (an INACTIVE text badge), leaving
-  // a confirmed-running service's cell blank under an "Active" header -
-  // indistinguishable from "no data" at a glance.
-  function serviceActiveDot(isActive) {
-    const text = `Active: ${isActive ? 'Yes' : 'No'}`;
-    const icon = isActive ? CHECK_DOT_SVG : '';
-    return `<span class="status-dot ${isActive ? 'status-dot-on' : 'status-dot-off'}" role="img" aria-label="${escapeHtml(text)}" title="${escapeHtml(text)}">${icon}</span>`;
-  }
+
 
   // AD Description column for the Clients table. `<small>` already renders
   // muted (see the site-wide `small { color: var(--muted) }` rule), so the
@@ -446,99 +253,6 @@
     // is the sibling helper built for exactly this case.
     const value = escapeHtmlOrEmpty(client.adDescription);
     return `<input type="text" class="description-edit-input" data-description-client="${clientId}" data-computer-name="${escapeHtml(client.computerName)}" data-last-saved-value="${value}" value="${value}" maxlength="1024">`;
-  }
-
-  // Linux-table counterparts of formatAdDescription/formatDescriptionEditor.
-  // Separate functions (rather than branching the Windows ones) because the
-  // Linux report shape keys off `hostname` instead of `computerName` and
-  // needs data-platform="linux" so the shared saveClientDescription (and the
-  // global keydown/blur listeners it's wired to) can tell the two tables apart.
-  function formatLinuxDescriptionEditor(client, clientId) {
-    // See formatDescriptionEditor's comment - escapeHtml() would turn a
-    // genuinely blank Description into the literal word "Unknown" here.
-    const value = escapeHtmlOrEmpty(client.adDescription);
-    return `<input type="text" class="description-edit-input" data-description-client="${clientId}" data-computer-name="${escapeHtml(client.hostname)}" data-platform="linux" data-last-saved-value="${value}" value="${value}" maxlength="1024">`;
-  }
-
-  function formatLinuxAdDescription(client) {
-    if (client.adSyncStatus === 'not-found') return 'Not found in AD';
-    if (client.adSyncStatus === 'error') return 'AD unreachable';
-    return escapeHtmlOrEmpty(client.adDescription);
-  }
-
-  function loadLinuxClients() {
-    fetch('/api/v1/linux/clients', { cache: 'no-store' })
-      .then(response => {
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        return response.json();
-      })
-      .then(data => {
-        state.linuxClients = stampClientPlatform(data.clients || [], 'linux');
-        state.adDescriptionSyncEnabled = !!data.adDescriptionSyncEnabled;
-        renderFilteredClientsTable();
-        renderLinuxServicesTable(state.linuxClients);
-        // Both of these read Windows and Linux data together, so they have
-        // to be redrawn whenever the Linux half lands - including on the
-        // unconditional page-load call, which can resolve after render().
-        renderFilteredHardwarePage();
-        renderDashboardTiles();
-      })
-      .catch(() => {});
-  }
-
-  // Mirrors clientMatches (Windows) - haystack built from the fields a
-  // Linux client actually reports (see linux-client/report.go): hostname,
-  // client version, IP, OS pretty name, CPU model, service name+version,
-  // disk model+type. No publisher/office/domain fields exist on this side.
-  function linuxClientMatches(client, query) {
-    if (!query) return true;
-    const services = (client.services || []).map(item => `${item.name} ${item.version}`).join(' ');
-    const disks = (client.disks || []).map(d => `${d.model} ${d.type}`).join(' ');
-    const haystack = [
-      client.hostname,
-      client.clientVersion,
-      formatIpAddresses(client),
-      client.os && client.os.prettyName,
-      client.cpu && client.cpu.model,
-      services,
-      disks
-    ].join(' ').toLowerCase();
-    return haystack.indexOf(query.toLowerCase()) !== -1;
-  }
-
-  function deleteLinuxClient(hostname) {
-    if (!hostname) return;
-    const confirmed = window.confirm(`Delete ${hostname} from the inventory dashboard?`);
-    if (!confirmed) return;
-
-    fetch(`/api/v1/linux/clients/${encodeURIComponent(hostname)}`, {
-      method: 'DELETE',
-      cache: 'no-store'
-    })
-      .then(response => {
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        state.linuxClients = state.linuxClients.filter(client => client.hostname !== hostname);
-        // The select checkbox is Windows-only (see checkboxCell in
-        // renderClientsTable), so a Linux hostname can never actually be in
-        // state.selectedClients - this delete() is a permanent no-op, kept
-        // as a harmless defensive cleanup rather than removed.
-        state.selectedClients.delete(hostname);
-        // Every view that reads state.linuxClients has to be redrawn, not just the
-        // Linux Clients table. Since the Dashboard/Hardware merge, the combined
-        // tiles and the merged Hardware section both read getAllClients(), and
-        // Linux Services reads state.linuxClients directly - all three kept
-        // counting a deleted client until the next 30s poll, and only then if the
-        // active view happened to be in linuxDataViews. This is the same set
-        // loadLinuxClients re-renders after every fetch.
-        renderFilteredClientsTable();
-        renderLinuxServicesTable(state.linuxClients);
-        renderFilteredHardwarePage();
-        renderDashboardTiles();
-        byId('generatedAt').textContent = `Updated: ${formatDateTime(new Date().toISOString())}`;
-      })
-      .catch(error => {
-        window.alert(`Failed to delete ${hostname}: ${error.message}`);
-      });
   }
 
   function formatDateTime(value) {
@@ -629,14 +343,7 @@
     return haystack.indexOf(query.toLowerCase()) !== -1;
   }
 
-  // Matches a client against the merged Clients table's search box,
-  // delegating to the existing per-platform matcher since each already
-  // knows which fields that platform actually reports (Windows has
-  // domain/office/publisher fields Linux has no equivalent for; Linux
-  // searches service names where Windows searches software names).
-  function allClientMatches(client, query) {
-    return clientPlatformLabel(client) === 'Windows' ? clientMatches(client, query) : linuxClientMatches(client, query);
-  }
+  function allClientMatches(client, query) { return clientMatches(client, query); }
 
   function safeId(value) {
     let hash = 0;
@@ -792,64 +499,13 @@
     }
   }
 
-  function linuxClientSortValue(client, key) {
-    switch (key) {
-      case 'hostname': return (client.hostname || '').toLowerCase();
-      case 'clientVersion': return client.clientVersion || '';
-      case 'os': return ((client.os && client.os.prettyName) || '').toLowerCase();
-      case 'softwareCount': return Array.isArray(client.services) ? client.services.length : 0;
-      case 'collectedAt': return new Date(client.collectedAt || client.sourceUpdatedAt || 0).getTime();
-      default: return '';
-    }
-  }
-
-  // Sort value for the merged Clients table. Delegates to the existing
-  // per-platform sort-value functions (each already knows that platform's
-  // field names), so platform-specific logic isn't duplicated. The keys
-  // here are the data-sort-key values on #clientsView's headers and must
-  // stay in sync with them. 'office' and 'activation' have no Linux concept
-  // - returning null puts Linux rows at the end regardless of direction,
-  // which applySort already does for null (see its av == null / bv == null
-  // handling, no change needed there).
-  function allClientSortValue(client, key) {
-    const isWindows = clientPlatformLabel(client) === 'Windows';
-    switch (key) {
-      case 'name': return isWindows ? clientSortValue(client, 'computerName') : linuxClientSortValue(client, 'hostname');
-      case 'clientVersion': return client.clientVersion || '';
-      case 'os': return isWindows ? clientSortValue(client, 'os') : linuxClientSortValue(client, 'os');
-      case 'office': return isWindows ? clientSortValue(client, 'office') : null;
-      case 'activation': return isWindows ? clientSortValue(client, 'windowsActivated') : null;
-      // Not exposed as its own clickable column header (the Activation
-      // column shows both Windows and Office dots together, and splitting
-      // it into two sortable columns is a bigger table-layout change than
-      // this needs) - reachable only via the Dashboard's "Office activated"
-      // tile setting state.sort.clients directly.
-      case 'officeActivation': return isWindows ? clientSortValue(client, 'officeActivated') : null;
-      // Not exposed as its own clickable column header either - reachable
-      // only via the Dashboard's "WU disabled" tile setting state.sort.clients
-      // directly, same as 'officeActivation' above. Linux has no Windows
-      // Update service concept, so Linux rows sort to the end (null).
-      case 'wuServiceUnavailable': return isWindows ? clientSortValue(client, 'wuServiceUnavailable') : null;
-      case 'items': return isWindows ? clientSortValue(client, 'softwareCount') : linuxClientSortValue(client, 'softwareCount');
-      case 'collectedAt': return new Date(client.collectedAt || client.sourceUpdatedAt || 0).getTime();
-      default: return '';
-    }
-  }
+  function allClientSortValue(client, key) { return clientSortValue(client, key === "name" ? "computerName" : key === "items" ? "software" : key); }
 
   function softwareSortValue(group, key) {
     switch (key) {
       case 'name': return (group.name || '').toLowerCase();
       case 'version': return group.version || '';
       case 'publisher': return (group.publisher || '').toLowerCase();
-      case 'count': return group.clients.length;
-      default: return '';
-    }
-  }
-
-  function linuxServicesSortValue(group, key) {
-    switch (key) {
-      case 'name': return (group.name || '').toLowerCase();
-      case 'version': return group.version || '';
       case 'count': return group.clients.length;
       default: return '';
     }
@@ -964,14 +620,6 @@
     return new Date().toISOString().slice(0, 10);
   }
 
-  // One CSV for the merged Clients table, replacing the former
-  // exportClients/exportLinuxClients pair. Columns are the union of the two
-  // old sets plus a Platform column (a mixed file without one is
-  // ambiguous); a column with no counterpart on a row's platform exports as
-  // an empty cell, this file's existing convention for "not applicable".
-  // The OS filter is applied here as well as on screen - exporting the full
-  // fleet while the table shows one platform would silently return
-  // different data than what was asked for.
   function exportClients() {
     const query = byId('searchInput').value.trim();
     const { key: sortKey, dir: sortDir } = state.sort.clients;
@@ -1011,16 +659,6 @@
       })
     );
     downloadCsv('clients-' + csvDate() + '.csv', rows);
-  }
-
-  function exportLinuxServices() {
-    const query = byId('searchInput').value.trim();
-    const { key: sortKey, dir: sortDir } = state.sort.linuxServices;
-    const groups = applySort(getLinuxServicesGroups(state.linuxClients).filter(g => linuxServicesMatches(g, query)), g => linuxServicesSortValue(g, sortKey), sortDir);
-    const rows = [['Service', 'Version', 'Installations', 'Computers']].concat(
-      groups.map(g => [g.name, g.version, g.clients.length, g.clients.map(c => c.hostname + (c.active === false ? ' (inactive)' : '')).join(', ')])
-    );
-    downloadCsv('linux-services-' + csvDate() + '.csv', rows);
   }
 
   function exportSoftware() {
@@ -1095,7 +733,7 @@
       }
       return copy;
     };
-    for (const field of ['software', 'services', 'ramModules', 'disks', 'licenses', 'wsusMissingUpdates']) {
+    for (const field of ['software', 'ramModules', 'disks', 'licenses', ]) {
       result[field] = Array.isArray(client[field])
         ? client[field].filter(item => item && typeof item === 'object' && !Array.isArray(item)).map(normalizeText) : [];
     }
@@ -1132,7 +770,6 @@
       .then(response => {
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         state.clients = state.clients.filter(client => client.computerName !== computerName);
-        // Same reasoning as deleteLinuxClient's own cleanup above.
         state.selectedClients.delete(computerName);
         byId('generatedAt').textContent = `Updated: ${formatDateTime(new Date().toISOString())}`;
         render();
@@ -1167,38 +804,6 @@
   function renderInstallJob(job) {
     const results = job.results || [];
     const rows = results.map((result, index) => {
-      // Trust-and-retry reads the ssh attempt's host-key fields, which
-      // mirror onto the summary result when ssh is the last attempt tried
-      // (see RunUnifiedInstallTarget) - unchanged shape from before the
-      // Windows/Linux merge, just now reachable from any mode. Gated to
-      // the job Client Actions itself started: it submits Deploy >
-      // Actions' own form fields (installSshAuthMode/installSshUsername/
-      // installSshPassword/etc via trustHostKeyAndRetry), which don't
-      // match whatever credentials Deploy > Updates' Linux push actually
-      // used - showing it for an Updates-started job would silently
-      // resubmit the wrong account. All jobs now share one detail panel
-      // (installHistoryJobDetail), so this checks the job's own id
-      // (state.installJobId, set only by startClientActionJob and
-      // trustHostKeyAndRetry) instead of which panel it used to render into.
-      let trustControl = '';
-      if (job.id === state.installJobId) {
-        if (result.hostKeyStatus && result.hostKeyFingerprint) {
-          trustControl = `<button class="link-button trust-host-key-button" type="button"
-             data-trust-host="${escapeHtml(result.target)}"
-             data-trust-fingerprint="${escapeHtml(result.hostKeyFingerprint)}">Trust and retry</button>`;
-        } else if (result.hostKeyStatus) {
-          trustControl = `<span class="trust-host-key-manual">
-             <input type="text" class="trust-fingerprint-input" placeholder="SHA256:..." data-trust-host-input="${escapeHtml(result.target)}">
-             <button class="link-button trust-host-key-button" type="button" data-trust-host-manual="${escapeHtml(result.target)}">Trust and retry</button>
-           </span>`;
-        }
-      }
-      const hostKeyBadge = result.hostKeyStatus === 'changed'
-        ? '<span class="usb-badge">HOST KEY CHANGED</span>'
-        : (result.hostKeyStatus === 'unknown' ? '<span class="usb-badge">HOST KEY UNKNOWN</span>' : '');
-      const credentialFallbackBadge = result.sshCredentialFallback
-        ? `<span class="usb-badge">FELL BACK TO ${escapeHtml((result.sshCredentialFallbackFrom === 'key' ? 'PASSWORD' : 'SSH KEY'))}</span>`
-        : '';
       const attempts = result.attempts || [];
       const hasMultipleAttempts = attempts.length > 1;
       const targetCell = hasMultipleAttempts
@@ -1207,9 +812,9 @@
       const protocolNote = result.protocol ? ` (${escapeHtml(result.protocol)})` : '';
       return `<tr>
       <td>${targetCell}</td>
-      <td>${escapeHtml(result.status)}${protocolNote}${hostKeyBadge}${credentialFallbackBadge}</td>
+      <td>${escapeHtml(result.status)}${protocolNote}</td>
       <td>${escapeHtml(result.message)}</td>
-      <td><pre class="install-output">${escapeHtml((result.error || result.output || '').trim())}</pre>${trustControl}</td>
+      <td><pre class="install-output">${escapeHtml((result.error || result.output || '').trim())}</pre></td>
     </tr>${renderAttemptRows(job.id, index, hasMultipleAttempts ? attempts : null)}`;
     }).join('');
 
@@ -1221,27 +826,6 @@
     // keep getting yanked back to the top.
     const previousResults = statusElement.querySelector('.install-results');
     const previousScrollTop = previousResults ? previousResults.scrollTop : 0;
-
-    // Same innerHTML-replacement problem hits the manual host-key
-    // fingerprint inputs (one per target still needing a host key trusted -
-    // see trustControl above): a user mid-typing a SHA256 fingerprint when
-    // a poll tick fires would otherwise have it silently wiped, and lose
-    // focus/cursor position too. Capture every input's value keyed by its
-    // target (there can be more than one), plus which one had focus and
-    // where the cursor was, before the replacement destroys them all.
-    const previousFingerprintValues = new Map();
-    let focusedFingerprintTarget = null;
-    let focusedSelectionStart = null;
-    let focusedSelectionEnd = null;
-    statusElement.querySelectorAll('.trust-fingerprint-input').forEach(input => {
-      const target = input.dataset.trustHostInput;
-      previousFingerprintValues.set(target, input.value);
-      if (input === document.activeElement) {
-        focusedFingerprintTarget = target;
-        focusedSelectionStart = input.selectionStart;
-        focusedSelectionEnd = input.selectionEnd;
-      }
-    });
 
     statusElement.classList.remove('empty');
     statusElement.innerHTML = `<div class="job-header">
@@ -1259,44 +843,15 @@
     const newResults = statusElement.querySelector('.install-results');
     if (newResults) newResults.scrollTop = previousScrollTop;
 
-    statusElement.querySelectorAll('.trust-fingerprint-input').forEach(input => {
-      const target = input.dataset.trustHostInput;
-      if (previousFingerprintValues.has(target)) {
-        input.value = previousFingerprintValues.get(target);
-      }
-      if (target === focusedFingerprintTarget) {
-        input.focus();
-        input.setSelectionRange(focusedSelectionStart, focusedSelectionEnd);
-      }
-    });
 
-    statusElement.querySelectorAll('[data-trust-host]').forEach(button => {
-      button.addEventListener('click', () => trustHostKeyAndRetry(button.dataset.trustHost, button.dataset.trustFingerprint));
-    });
-    statusElement.querySelectorAll('[data-trust-host-manual]').forEach(button => {
-      button.addEventListener('click', () => {
-        const host = button.dataset.trustHostManual;
-        const input = statusElement.querySelector(`[data-trust-host-input="${CSS.escape(host)}"]`);
-        const fingerprint = input ? input.value.trim() : '';
-        if (!fingerprint) {
-          window.alert('Enter the host key fingerprint (e.g. SHA256:...) before trusting it.');
-          return;
-        }
-        trustHostKeyAndRetry(host, fingerprint);
-      });
-    });
   }
 
-  // The single "Saved client action logs" card in History & Logs > Task History > Agent Push Jobs.
-  // Every job (Windows, Linux, or mixed "auto" targets) now comes
-  // from one list (state.installJobs, populated by loadInstallHistory) -
-  // each job's own `mode` field labels its row, newest job first.
   function renderMergedInstallHistory() {
     // A job file saved before this phase shipped has no "mode" key at
     // all (GetStringValue returns "" for a missing key) - this directory
     // only ever held Windows/WinRM job files pre-merge, so a blank mode
     // unambiguously means a legacy Windows job, not "Auto".
-    const platformLabel = job => job.mode === 'force-linux' ? 'Linux' : (job.mode === 'auto' ? 'Auto' : 'Windows');
+    const platformLabel = job => 'Windows';
     const entries = (state.installJobs || []).map(job => ({ job, platform: platformLabel(job) }))
       .sort((a, b) => new Date(b.job.createdAt) - new Date(a.job.createdAt));
 
@@ -1421,7 +976,7 @@
         // After any timer-clearing above, so a job's own completion is
         // reflected in the same tick it happens on.
         updateFleetActionsBadge();
-        updateSoftwarePushBadge();
+
       })
       .catch(error => {
         if (jobId === state.installHistorySelectedJobId) {
@@ -1430,11 +985,6 @@
       });
   }
 
-  // Counts the currently-active install/uninstall poll timer (0 or 1) -
-  // the only visible indicator that an Agent Actions > Actions job is
-  // running once its own trigger button stopped showing inline progress
-  // (see startClientActionJob). Matches the existing updatesBadge/
-  // linuxUpdatesBadge look (.nav-badge).
   function updateFleetActionsBadge() {
     const badge = byId('fleetActionsBadge');
     if (state.installPollTimer) {
@@ -1445,186 +995,17 @@
     }
   }
 
-  // Counts currently-active Windows/Linux update-push poll timers (0-2) -
-  // the only visible indicator that an Agent Actions > Push & Schedule job
-  // is running once its own trigger button stopped showing inline progress
-  // (see startMergedUpdatesPush). Matches the existing updatesBadge/
-  // linuxUpdatesBadge look (.nav-badge).
-  function updateSoftwarePushBadge() {
-    const count = [state.updatePollTimer, state.linuxUpdatesPollTimer].filter(Boolean).length;
-    const badge = byId('softwarePushBadge');
-    if (count > 0) {
-      badge.textContent = String(count);
-      badge.classList.remove('hidden');
-    } else {
-      badge.classList.add('hidden');
-    }
-  }
 
-  // SSH credential source for Deploy > Updates - global hides both fields
-  // (saved account, AD fallback), manual shows both, key shows only the
-  // username. Same value set/behavior as Deploy > Actions' installSshAuthMode.
-  function updateLinuxUpdatesAuthModeFieldsUi() {
-    const mode = byId('linuxUpdatesAuthMode').value;
-    byId('linuxUpdatesCredentialsField').classList.toggle('hidden', mode === 'global');
-    byId('linuxUpdatesPasswordField').classList.toggle('hidden', mode !== 'manual');
-  }
 
-  function updateInstallTrustNewHostKeysUi() {
-    const trustChecked = byId('installTrustNewHostKeys').checked;
-    byId('installAcknowledgeHostKeyRiskField').classList.toggle('hidden', !trustChecked);
-    if (!trustChecked) {
-      byId('installAcknowledgeHostKeyRisk').checked = false;
-    }
-    const acknowledgeChecked = byId('installAcknowledgeHostKeyRisk').checked;
-    byId('installButton').disabled = trustChecked && !acknowledgeChecked;
-  }
 
-  // The Preferred subnet field on this page and on Client updates both edit
-  // the SAME saved server setting (see Settings > Linux > Linux client
-  // targeting) - this only pre-fills the current value; saving goes through
-  // saveInstallPreferredSubnet below.
-  function loadInstallPreferredSubnet() {
-    fetch('/api/v1/server/settings', { cache: 'no-store' })
-      .then(response => {
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        return response.json();
-      })
-      .then(data => {
-        byId('installPreferredSubnet').value = data.preferredLinuxSubnet || '';
-        // Deploy > Actions has no install-path field of its own (removed in
-        // v0.54.0 - the server already falls back to this same setting when
-        // the request omits it) - shown read-only here so an uninstall's
-        // actual target isn't a guess. Doesn't help if a specific client was
-        // installed under a path this setting no longer matches (the server
-        // has no per-client record of what path it was actually installed
-        // under), only the hint text says so.
-        byId('installEffectiveLinuxPath').textContent = data.linuxDefaultInstallPath || '/opt/windows-inventory-lite';
-      })
-      .catch(() => {});
-  }
 
-  function saveInstallPreferredSubnet() {
-    const preferredLinuxSubnet = byId('installPreferredSubnet').value.trim();
-    byId('installPreferredSubnetSaveButton').disabled = true;
-    fetch('/api/v1/server/settings', {
-      method: 'POST',
-      cache: 'no-store',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ preferredLinuxSubnet })
-    })
-      .then(response => response.json().then(data => ({ ok: response.ok, data })))
-      .then(({ ok, data }) => {
-        if (!ok) throw new Error(data.error || 'Save failed');
-      })
-      .catch(error => {
-        window.alert(`Failed to save preferred subnet: ${error.message}`);
-      })
-      .finally(() => {
-        byId('installPreferredSubnetSaveButton').disabled = false;
-      });
-  }
-
-  function trustHostKeyAndRetry(host, fingerprint) {
-    fetch('/api/v1/linux-client-install/trust-host-key', {
-      method: 'POST',
-      cache: 'no-store',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ host, port: 22, fingerprint })
-    })
-      .then(response => response.json().then(data => ({ ok: response.ok, status: response.status, data })))
-      .then(({ ok, status, data }) => {
-        if (!ok) throw new Error(data.error || `HTTP ${status}`);
-
-        const serverUrl = `${window.location.origin}/api/v1/inventory`;
-        const intervalHours = Number(byId('installIntervalHours').value) || 6;
-        const statusIntervalMinutes = Number(byId('installStatusIntervalMinutes').value) || 30;
-        const sshAuthMode = byId('installSshAuthMode').value;
-        const sshUsername = sshAuthMode === 'global' ? '' : byId('installSshUsername').value.trim();
-        const sshPassword = sshAuthMode === 'manual' ? byId('installSshPassword').value : '';
-
-        return fetch('/api/v1/client-install', {
-          method: 'POST',
-          cache: 'no-store',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ targets: host, mode: 'force-linux', serverUrl, intervalHours, statusIntervalMinutes, sshAuthMode, sshUsername, sshPassword, trustNewHostKeys: false, acknowledgeHostKeyRisk: false })
-        });
-      })
-      .then(response => response.json().then(data => ({ ok: response.ok, status: response.status, data })))
-      .then(({ ok, status, data }) => {
-        if (!ok) throw new Error(data.error || `HTTP ${status}`);
-        state.installJobId = data.jobId;
-        state.installHistorySelectedJobId = state.installJobId;
-        if (state.installPollTimer) window.clearInterval(state.installPollTimer);
-        pollInstallJob(state.installJobId);
-        state.installPollTimer = window.setInterval(() => pollInstallJob(state.installJobId), 3000);
-        updateFleetActionsBadge();
-        updateSoftwarePushBadge();
-      })
-      .catch(error => {
-        byId('installHistoryJobDetail').textContent = `Trust and retry failed: ${error.message}`;
-      });
-  }
-
-  // Single source of truth for Deploy > Actions' field visibility - it
-  // used to be two independent functions (one for the Install/Uninstall
-  // action, one for the Auto/Force Windows/Force Linux mode), but 5
-  // fields carry BOTH an .install-only class and a .mode-*-field class,
-  // so whichever function ran last silently clobbered the other's
-  // decision (found live during Phase 3's final review: the SSH
-  // host-key-risk acknowledgement checkbox was visible on a fresh page
-  // load, and toggling Action after picking Force Windows could resurrect
-  // Linux-only fields and even leave the submit button permanently
-  // disabled). One function, one pass, always both inputs.
   function updateInstallFieldVisibility() {
     const isInstall = byId('clientAction').value === 'install';
-    const mode = byId('clientActionMode').value;
-    document.querySelectorAll('#installView .install-only, #installView .mode-windows-field, #installView .mode-linux-field').forEach(element => {
-      const hideByAction = element.classList.contains('install-only') && !isInstall;
-      const hideByMode = (element.classList.contains('mode-windows-field') && mode === 'force-linux')
-        || (element.classList.contains('mode-linux-field') && mode === 'force-windows');
-      element.classList.toggle('hidden', hideByAction || hideByMode);
-    });
+    byId('installForce').closest('label').classList.toggle('hidden', !isInstall);
+    const manual = byId('installWinRmAuthMode').value === 'manual';
+    byId('installWinRmUsernameField').classList.toggle('hidden', !manual);
+    byId('installWinRmPasswordField').classList.toggle('hidden', !manual);
     byId('installButton').textContent = isInstall ? 'Install client' : 'Uninstall client';
-    // "Trust new host keys automatically" is Force Linux only, not Auto -
-    // the server rejects the combination outright (bulk-auto-trusting an
-    // SSH host key the operator never deliberately identified as Linux,
-    // just because it happened to answer on port 22, is a real exposure
-    // widening - see StartClientAction's own check). Hidden here on top
-    // of the .mode-linux-field pass above, which only ever hides it for
-    // Force Windows.
-    byId('installTrustNewHostKeysField').classList.toggle('hidden', mode !== 'force-linux');
-    // Also reset whenever the field above just got hidden (leaving
-    // Install, or leaving Force Linux specifically - not just Force
-    // Windows): these two checkboxes have no meaning once hidden, and
-    // their .checked state otherwise survives a mode switch invisibly
-    // (the checkbox itself being hidden doesn't uncheck it), which is
-    // exactly what let a stale "trust new host keys" from a prior Force
-    // Linux selection disable the submit button after switching away.
-    if (!isInstall || mode !== 'force-linux') {
-      byId('installTrustNewHostKeys').checked = false;
-      byId('installAcknowledgeHostKeyRisk').checked = false;
-    }
-    // installWinRmUsernameField/installWinRmPasswordField carry their own
-    // credential-source-based visibility rule on top of .mode-windows-field -
-    // only re-derive it when the mode pass above didn't already hide them,
-    // or a Force Linux selection would get silently re-shown regardless of
-    // the (irrelevant) credential source.
-    if (mode !== 'force-linux') {
-      const winRmManual = byId('installWinRmAuthMode').value === 'manual';
-      byId('installWinRmUsernameField').classList.toggle('hidden', !winRmManual);
-      byId('installWinRmPasswordField').classList.toggle('hidden', !winRmManual);
-    }
-    // Same idea for installSshCredentialsField/installSshPasswordField,
-    // now driven by the three-way Global/Manual/SSH key dropdown instead
-    // of the old ad/credentials/key one - Global shows neither field,
-    // Manual shows both, SSH key shows only the username.
-    if (mode !== 'force-windows') {
-      const sshMode = byId('installSshAuthMode').value;
-      byId('installSshCredentialsField').classList.toggle('hidden', sshMode === 'global');
-      byId('installSshPasswordField').classList.toggle('hidden', sshMode !== 'manual');
-    }
-    updateInstallTrustNewHostKeysUi();
   }
 
   // Global uses the saved Client Update account (or AD as a fallback);
@@ -1639,164 +1020,6 @@
     const manual = byId('updatesWinRmAuthMode').value === 'manual';
     byId('updatesWinRmUsernameField').classList.toggle('hidden', !manual);
     byId('updatesWinRmPasswordField').classList.toggle('hidden', !manual);
-  }
-
-  function loadLinuxUpdateCredentials() {
-    fetch('/api/v1/linux-client-updates/credentials', { cache: 'no-store' })
-      .then(response => {
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        return response.json();
-      })
-      .then(data => {
-        byId('linuxCredsUsername').value = data.username || '';
-        applyPasswordPlaceholder('linuxCredsPassword', !!data.hasPassword, 'leave blank to keep the current one');
-        byId('linuxSshKeyStatus').textContent = data.hasStoredKey
-          ? `Key configured, uploaded ${formatDateTime(data.keyUploadedAtUtc)}`
-          : 'No key configured.';
-        byId('linuxSshKeyDeleteButton').disabled = !data.hasStoredKey;
-        byId('linuxAuthPriority').value = data.authPriority || 'key-first';
-      })
-      .catch(error => {
-        showSavedMessage(byId('linuxCredsMessage'), `Status unavailable: ${error.message}`, true);
-        byId('linuxSshKeyStatus').textContent = 'Status unavailable.';
-        byId('linuxSshKeyDeleteButton').disabled = true;
-      });
-  }
-
-  function loadLinuxSshToolsStatus() {
-    fetch('/api/v1/server/linux-ssh-tools-status', { cache: 'no-store' })
-      .then(response => {
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        return response.json();
-      })
-      .then(data => {
-        const statusElement = byId('linuxSshToolsStatus');
-        if (data.plinkFound && data.pscpFound) {
-          statusElement.textContent = 'plink.exe/pscp.exe found - both password- and key-based SSH push are available.';
-        } else {
-          statusElement.textContent = 'plink.exe/pscp.exe not found - both password- and key-based SSH push will fail. See deploy\\linux-client\\NOTICE for how to obtain them.';
-        }
-      })
-      .catch(error => {
-        byId('linuxSshToolsStatus').textContent = `SSH tools status unavailable: ${error.message}`;
-      });
-  }
-
-  function saveLinuxUpdateCredentials() {
-    const username = byId('linuxCredsUsername').value.trim();
-    const password = byId('linuxCredsPassword').value;
-    const authPriority = byId('linuxAuthPriority').value;
-
-    byId('linuxCredsSaveButton').disabled = true;
-    fetch('/api/v1/linux-client-updates/credentials', {
-      method: 'POST',
-      cache: 'no-store',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ username, password, authPriority })
-    })
-      .then(response => response.json().then(data => ({ ok: response.ok, data })))
-      .then(({ ok, data }) => {
-        if (!ok) throw new Error(data.error || 'Save failed');
-        byId('linuxCredsPassword').value = '';
-        showSavedMessage(byId('linuxCredsMessage'), 'Saved.', false);
-      })
-      .catch(error => {
-        showSavedMessage(byId('linuxCredsMessage'), `Save failed: ${error.message}`, true);
-      })
-      .finally(() => {
-        byId('linuxCredsSaveButton').disabled = false;
-      });
-  }
-
-  function clearLinuxUpdateCredentials() {
-    const confirmed = window.confirm('Delete the saved Linux update username/password?');
-    if (!confirmed) return;
-
-    byId('linuxCredsClearButton').disabled = true;
-    fetch('/api/v1/linux-client-updates/credentials', {
-      method: 'POST',
-      cache: 'no-store',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ clear: true })
-    })
-      .then(response => response.json().then(data => ({ ok: response.ok, data })))
-      .then(({ ok, data }) => {
-        if (!ok) throw new Error(data.error || 'Delete failed');
-        byId('linuxCredsUsername').value = '';
-        byId('linuxCredsPassword').value = '';
-        showSavedMessage(byId('linuxCredsMessage'), 'Deleted.', false);
-      })
-      .catch(error => {
-        showSavedMessage(byId('linuxCredsMessage'), `Delete failed: ${error.message}`, true);
-      })
-      .finally(() => {
-        byId('linuxCredsClearButton').disabled = false;
-      });
-  }
-
-  function uploadLinuxSshKey() {
-    const fileInput = byId('linuxSshKeyFile');
-    const file = fileInput.files && fileInput.files[0];
-
-    if (!file) {
-      window.alert('Choose a private key file.');
-      return;
-    }
-
-    byId('linuxSshKeyUploadButton').disabled = true;
-    byId('linuxSshKeyMessage').className = 'pkg-message hidden';
-
-    fileToBase64(file)
-      .then(keyBase64 => fetch('/api/v1/server/linux-ssh-key', {
-        method: 'POST',
-        cache: 'no-store',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ keyBase64 })
-      }))
-      .then(response => response.json().then(data => ({ ok: response.ok, data })))
-      .then(({ ok, data }) => {
-        if (!ok) throw new Error(data.error || 'Upload failed');
-        fileInput.value = '';
-        loadLinuxUpdateCredentials();
-        const risks = data.risks || [];
-        const el = byId('linuxSshKeyMessage');
-        el.textContent = risks.length
-          ? `Key uploaded with ${risks.length} risk(s): ${risks.join(' ')}`
-          : 'Key uploaded.';
-        el.className = 'pkg-message' + (risks.length ? ' error' : '');
-      })
-      .catch(error => {
-        const el = byId('linuxSshKeyMessage');
-        el.textContent = `Upload failed: ${error.message}`;
-        el.className = 'pkg-message error';
-      })
-      .finally(() => {
-        byId('linuxSshKeyUploadButton').disabled = false;
-      });
-  }
-
-  function deleteLinuxSshKey() {
-    const confirmed = window.confirm('Delete the configured SSH key? Pushes using "SSH key" auth mode will fail until a new key is uploaded.');
-    if (!confirmed) return;
-
-    byId('linuxSshKeyDeleteButton').disabled = true;
-    fetch('/api/v1/server/linux-ssh-key', { method: 'DELETE', cache: 'no-store' })
-      .then(response => response.json().then(data => ({ ok: response.ok, data })))
-      .then(({ ok, data }) => {
-        if (!ok) throw new Error(data.error || 'Delete failed');
-        loadLinuxUpdateCredentials();
-        const el = byId('linuxSshKeyMessage');
-        el.textContent = 'Key deleted.';
-        el.className = 'pkg-message';
-      })
-      .catch(error => {
-        const el = byId('linuxSshKeyMessage');
-        el.textContent = `Delete failed: ${error.message}`;
-        el.className = 'pkg-message error';
-      })
-      .finally(() => {
-        byId('linuxSshKeyDeleteButton').disabled = false;
-      });
   }
 
   // onlyMissing=false: every AD computer in the configured scope.
@@ -1851,74 +1074,16 @@
 
   function startClientActionJob() {
     const action = byId('clientAction').value;
-    const mode = byId('clientActionMode').value;
-    const targets = byId('installTargets').value.trim();
-    // Server URL and Ingestion token are no longer editable fields (removed
-    // 2026-08-21) - always the server's own live values. serverUrl is
-    // computed the same way the old auto-fill init code always did; token
-    // is simply omitted from the payload, and the server already treats a
-    // missing/blank token as "use the current live one".
-    const serverUrl = `${window.location.origin}/api/v1/inventory`;
-    const winRmAuthMode = byId('installWinRmAuthMode').value;
-    // Blank whenever the field is hidden too (mode === 'force-linux'),
-    // not just when the credential-source dropdown itself says not to use
-    // it - a typed value from an earlier mode/dropdown selection survives
-    // a mode switch invisibly (the field being hidden doesn't clear it),
-    // and would otherwise still ride along on the wire on a submit the
-    // server discards it for anyway. Nothing is stored/logged server-side
-    // either way, but there's no reason to send it.
-    const username = (mode !== 'force-linux' && winRmAuthMode === 'manual') ? byId('installUsername').value.trim() : '';
-    const password = (mode !== 'force-linux' && winRmAuthMode === 'manual') ? byId('installPassword').value : '';
-    const force = byId('installForce').checked;
-    const addToTrustedHosts = byId('installTrustedHosts').checked;
-    const softwareCheckIntervalHours = Number(byId('installSoftwareCheckIntervalHours').value) || 6;
-    const sshAuthMode = byId('installSshAuthMode').value;
-    const sshUsername = (mode !== 'force-windows' && sshAuthMode !== 'global') ? byId('installSshUsername').value.trim() : '';
-    const sshPassword = (mode !== 'force-windows' && sshAuthMode === 'manual') ? byId('installSshPassword').value : '';
-    const intervalHours = Number(byId('installIntervalHours').value) || 6;
-    const statusIntervalMinutes = Number(byId('installStatusIntervalMinutes').value) || 30;
-    const trustNewHostKeys = action === 'install' && byId('installTrustNewHostKeys').checked;
-    const acknowledgeHostKeyRisk = action === 'install' && byId('installAcknowledgeHostKeyRisk').checked;
-
-    if (!targets) {
-      window.alert('Enter at least one target.');
-      return;
-    }
-
-    if (action === 'uninstall') {
-      const confirmed = window.confirm('Uninstall the client service from the selected targets?');
-      if (!confirmed) return;
-    }
-
-    byId('installButton').disabled = true;
-
-    fetch(action === 'uninstall' ? '/api/v1/client-uninstall' : '/api/v1/client-install', {
-      method: 'POST',
-      cache: 'no-store',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ targets, mode, serverUrl, winRmAuthMode, username, password, force, addToTrustedHosts, softwareCheckIntervalHours, sshAuthMode, sshUsername, sshPassword, intervalHours, statusIntervalMinutes, trustNewHostKeys, acknowledgeHostKeyRisk })
-    })
-      .then(response => response.json().then(data => ({ ok: response.ok, status: response.status, data })))
-      .then(({ ok, status, data }) => {
-        if (!ok) throw new Error(data.error || `HTTP ${status}`);
-        return data;
-      })
-      .then(data => {
-        state.installJobId = data.jobId;
-        state.installHistorySelectedJobId = state.installJobId;
+    const manual = byId('installWinRmAuthMode').value === 'manual';
+    const payload = {mode: 'windows', targets: byId('installTargets').value, serverUrl: `${window.location.origin}/api/v1/inventory`,
+      winRmAuthMode: manual ? 'manual' : 'global', username: manual ? byId('installUsername').value : '', password: manual ? byId('installPassword').value : '',
+      force: byId('installForce').checked, addToTrustedHosts: byId('installTrustedHosts').checked};
+    fetch(action === 'uninstall' ? '/api/v1/client-uninstall' : '/api/v1/client-install', {method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(payload)})
+      .then(async r => {const data = await r.json(); if (!r.ok) throw new Error(data.error || `HTTP ${r.status}`); return data;})
+      .then(job => {state.installJobId = job.jobId; state.installHistorySelectedJobId = job.jobId;
         if (state.installPollTimer) window.clearInterval(state.installPollTimer);
-        pollInstallJob(state.installJobId);
-        state.installPollTimer = window.setInterval(() => pollInstallJob(state.installJobId), 3000);
-        updateFleetActionsBadge();
-        updateSoftwarePushBadge();
-      })
-      .catch(error => {
-        window.alert(`Failed to start ${action} job: ${error.message}`);
-      })
-      .finally(() => {
-        byId('installButton').disabled = false;
-        updateInstallTrustNewHostKeysUi();
-      });
+        pollInstallJob(job.jobId); state.installPollTimer = window.setInterval(() => pollInstallJob(job.jobId), 3000); updateFleetActionsBadge();})
+      .catch(error => window.alert(`Client action failed: ${error.message}`));
   }
 
   function loadClientUpdates() {
@@ -1945,12 +1110,6 @@
     return version ? `v${escapeHtml(version)}` : 'unknown';
   }
 
-  // Merges state.clientUpdates (Windows) and state.linuxClientUpdates
-  // (Linux) into one row set, each entry stamped with .platform the same
-  // way stampClientPlatform does for state.clients/state.linuxClients -
-  // the merged "Update selected" push (Task 3) reads this stamp to decide
-  // which protocol/credentials a checked row needs, never inferring it
-  // from row content (see clientPlatformLabel's own doc comment on why).
   function stampUpdatePlatform(entries, platform) {
     entries.forEach(entry => { entry.platform = platform; });
     return entries;
@@ -1967,201 +1126,20 @@
   }
 
   function renderMergedUpdatesTable() {
-    renderSortHeaders();
-
-    const windowsData = state.clientUpdates;
-    const linuxData = state.linuxClientUpdates;
-    const windowsAvailable = windowsData && windowsData.packageAvailable;
-    const linuxAvailable = linuxData && linuxData.packageAvailable;
-
-    if (!windowsData || !linuxData) {
-      byId('updatesPackageStatus').textContent = 'Loading client update status...';
-      return;
-    }
-
-    const statusParts = [];
-    statusParts.push(windowsAvailable
-      ? `Windows package: ${formatAvailableVersion(windowsData)} (${windowsData.outdatedCount} outdated)`
-      : 'No Windows client package uploaded yet - build or deploy one on Agent Actions > Update Package.');
-    statusParts.push(linuxAvailable
-      ? `Linux package: v${escapeHtml(linuxData.currentVersion)} (${linuxData.outdatedCount} outdated)`
-      : 'No Linux client package uploaded yet - build one on Agent Actions > Update Package.');
-    byId('updatesPackageStatus').textContent = statusParts.join('. ') + '.';
-
-    const entries = []
-      .concat(windowsAvailable ? stampUpdatePlatform(windowsData.updates || [], 'windows') : [])
-      .concat(linuxAvailable ? stampUpdatePlatform(linuxData.updates || [], 'linux') : []);
-
-    if (entries.length === 0) {
-      byId('updatesBody').innerHTML = '<tr><td colspan="6" class="empty">Every reporting client is up to date.</td></tr>';
-      byId('updatesPager').innerHTML = '';
-      // Nothing outdated left to select - clear rather than leave stale
-      // keys around for a computer name that could reappear later once it
-      // falls out of date again.
-      state.selectedUpdates.clear();
-      state.updatesAllMatchingKeys = [];
-      updateUpdatesSelectAllUi();
-      updateUpdatesSelectionState();
-      return;
-    }
-
-    const { key: sortKey, dir: sortDir } = state.sort.updates;
-    const sorted = applySort(entries, e => updateSortValue(e, sortKey), sortDir);
-    const { items: pageItems, page, totalPages } = paginate(sorted, state.page.updates, state.pageSize.updates);
-    state.page.updates = page;
-    state.updatesAllMatchingKeys = sorted.map(entry => updateRowKey(entry.platform, entry.platform === 'windows' ? entry.computerName : (entry.target || entry.hostname)));
-
-    byId('updatesBody').innerHTML = pageItems.map(entry => {
-      const isWindows = entry.platform === 'windows';
-      const target = isWindows ? entry.computerName : (entry.target || entry.hostname);
-      const availableVersion = isWindows ? formatAvailableVersion(windowsData) : `v${escapeHtml(linuxData.currentVersion)}`;
-      const collectedAt = isWindows ? entry.collectedAt : entry.sourceUpdatedAt;
-      const checked = state.selectedUpdates.has(updateRowKey(entry.platform, target)) ? ' checked' : '';
-      return `<tr>
-        <td>${escapeHtml(entry.computerName || entry.hostname)}</td>
-        <td>${isWindows ? escapeHtml(entry.domain) : '—'}</td>
-        <td>${escapeHtml(entry.clientVersion || 'Unknown')}</td>
-        <td>${availableVersion}</td>
-        <td>${escapeHtml(formatDateTime(collectedAt))}</td>
-        <td><input type="checkbox" class="updates-row-checkbox" data-platform="${entry.platform}" data-target="${escapeHtml(target)}"${checked}></td>
-      </tr>`;
-    }).join('');
-
-    renderPager('updatesPager', 'updates', page, totalPages, renderMergedUpdatesTable);
-    updateUpdatesSelectAllUi();
-    updateUpdatesSelectionState();
+    const data = state.clientUpdates;
+    byId('updatesPackageStatus').textContent = data && data.packageAvailable ? `Windows package: ${formatAvailableVersion(data)} (${data.outdatedCount} outdated)` : 'No Windows client package available.';
+    const entries = data && data.packageAvailable ? stampUpdatePlatform(data.updates || [], 'windows') : [];
+    const {key, dir} = state.sort.updates;
+    const sorted = applySort(entries, e => updateSortValue(e, key), dir);
+    const paged = paginate(sorted, state.page.updates, state.pageSize.updates); state.page.updates = paged.page;
+    state.updatesAllMatchingKeys = sorted.map(e => updateRowKey('windows', e.computerName));
+    byId('updatesBody').innerHTML = paged.items.map(e => `<tr><td>${escapeHtml(e.computerName)}</td><td>${escapeHtml(e.domain)}</td><td>${escapeHtml(e.clientVersion)}</td><td>${formatAvailableVersion(data)}</td><td>${formatDateTime(e.collectedAt)}</td><td><input type="checkbox" class="updates-row-checkbox" data-platform="windows" data-target="${escapeHtml(e.computerName)}"${state.selectedUpdates.has(updateRowKey('windows',e.computerName)) ? ' checked' : ''}></td></tr>`).join('') || '<tr><td colspan="6" class="empty">Every reporting client is up to date.</td></tr>';
+    renderPager('updatesPager','updates',paged.page,paged.totalPages,renderMergedUpdatesTable);
+    updateUpdatesSelectAllUi(); updateUpdatesSelectionState();
   }
 
-  // "platform|target" - the same identity a row checkbox's own dataset
-  // carries, and the key state.selectedUpdates is keyed on. A plain "|" join
-  // is safe here: platform is always the literal 'windows' or 'linux', never
-  // attacker- or admin-influenced text that could itself contain "|".
   function updateRowKey(platform, target) {
     return `${platform}|${target}`;
-  }
-
-  function loadLinuxClientUpdates() {
-    fetch('/api/v1/linux-client-updates', { cache: 'no-store' })
-      .then(response => {
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        return response.json();
-      })
-      .then(data => {
-        state.linuxClientUpdates = data;
-        byId('linuxUpdatesPreferredSubnet').value = data.preferredLinuxSubnet || '';
-        renderMergedUpdatesTable();
-        updateLinuxUpdatesBadge(data.packageAvailable ? data.outdatedCount : 0);
-      })
-      .catch(error => {
-        byId('updatesPackageStatus').textContent = `Client update status unavailable: ${error.message}`;
-      });
-  }
-
-  // Saves the SAME server setting Client actions' own field and Settings >
-  // Linux > Linux client targeting edit - reloading afterward re-resolves
-  // every outdated client's push target (entry.target, the hidden checkbox
-  // value in the table below) using the newly saved preference.
-  function saveLinuxUpdatesPreferredSubnet() {
-    const preferredLinuxSubnet = byId('linuxUpdatesPreferredSubnet').value.trim();
-    byId('linuxUpdatesPreferredSubnetSaveButton').disabled = true;
-    fetch('/api/v1/server/settings', {
-      method: 'POST',
-      cache: 'no-store',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ preferredLinuxSubnet })
-    })
-      .then(response => response.json().then(data => ({ ok: response.ok, data })))
-      .then(({ ok, data }) => {
-        if (!ok) throw new Error(data.error || 'Save failed');
-        showSavedMessage(byId('linuxUpdatesPreferredSubnetMessage'), 'Saved.', false);
-        loadLinuxClientUpdates();
-      })
-      .catch(error => {
-        showSavedMessage(byId('linuxUpdatesPreferredSubnetMessage'), `Save failed: ${error.message}`, true);
-      })
-      .finally(() => {
-        byId('linuxUpdatesPreferredSubnetSaveButton').disabled = false;
-      });
-  }
-
-  function updateLinuxUpdatesBadge(count) {
-    const badge = byId('linuxUpdatesBadge');
-    if (count > 0) {
-      badge.textContent = String(count);
-      badge.classList.remove('hidden');
-    } else {
-      badge.classList.add('hidden');
-    }
-  }
-
-  // Badge-only counterpart to handleClientUpdatesSummary (Windows), used by
-  // the dedicated fetches in pollForUpdates() and the initial page load -
-  // updates just the Manage dropdown count, without the full loadLinuxClientUpdates()/
-  // renderMergedUpdatesTable() table rebuild.
-  function handleLinuxClientUpdatesSummary(data) {
-    updateLinuxUpdatesBadge(data.packageAvailable ? data.outdatedCount : 0);
-  }
-
-  function updateLinuxUpdatesTrustNewHostKeysUi() {
-    const trustChecked = byId('linuxUpdatesTrustNewHostKeys').checked;
-    byId('linuxUpdatesAcknowledgeHostKeyRiskField').classList.toggle('hidden', !trustChecked);
-    if (!trustChecked) {
-      byId('linuxUpdatesAcknowledgeHostKeyRisk').checked = false;
-    }
-    updateUpdatesSelectionState();
-  }
-
-  function updateLinuxUpdatesScheduleFieldVisibility() {
-    const mode = byId('linuxUpdatesScheduleMode').value;
-    byId('linuxUpdatesScheduleOnceField').classList.toggle('hidden', mode !== 'once');
-    byId('linuxUpdatesScheduleIntervalField').classList.toggle('hidden', mode !== 'interval');
-  }
-
-  function loadLinuxUpdateSchedule() {
-    fetch('/api/v1/linux-client-updates/schedule', { cache: 'no-store' })
-      .then(response => {
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        return response.json();
-      })
-      .then(data => {
-        byId('linuxUpdatesScheduleMode').value = data.mode || 'off';
-        if (data.onceAtUtc) byId('linuxUpdatesScheduleOnceAt').value = data.onceAtUtc.slice(0, 16);
-        byId('linuxUpdatesScheduleIntervalHours').value = data.intervalHours || 24;
-        updateLinuxUpdatesScheduleFieldVisibility();
-      })
-      .catch(error => {
-        showSavedMessage(byId('linuxUpdatesScheduleMessage'), `Schedule status unavailable: ${error.message}`, true);
-      });
-  }
-
-  function saveLinuxUpdateSchedule() {
-    const mode = byId('linuxUpdatesScheduleMode').value;
-    const body = { mode };
-    if (mode === 'once') {
-      body.onceAtUtc = byId('linuxUpdatesScheduleOnceAt').value;
-    }
-    if (mode === 'interval') {
-      body.intervalHours = Number(byId('linuxUpdatesScheduleIntervalHours').value) || 24;
-    }
-
-    byId('linuxUpdatesScheduleSaveButton').disabled = true;
-    fetch('/api/v1/linux-client-updates/schedule', {
-      method: 'POST',
-      cache: 'no-store',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body)
-    })
-      .then(response => response.json().then(data => ({ ok: response.ok, data })))
-      .then(({ ok, data }) => {
-        if (!ok) throw new Error(data.error || 'Save failed');
-        showSavedMessage(byId('linuxUpdatesScheduleMessage'), 'Saved.', false);
-      })
-      .catch(error => {
-        showSavedMessage(byId('linuxUpdatesScheduleMessage'), `Save failed: ${error.message}`, true);
-      })
-      .finally(() => {
-        byId('linuxUpdatesScheduleSaveButton').disabled = false;
-      });
   }
 
   // Shared by the initial page-load badge fetch and pollForUpdates()'s own
@@ -2190,7 +1168,7 @@
         pollInstallJob(state.updateJobId, () => loadClientUpdates(), 'updatePollTimer', job => pruneCompletedUpdateTargets(job, 'windows'));
         state.updatePollTimer = window.setInterval(() => pollInstallJob(state.updateJobId, () => loadClientUpdates(), 'updatePollTimer', job => pruneCompletedUpdateTargets(job, 'windows')), 3000);
         updateFleetActionsBadge();
-        updateSoftwarePushBadge();
+
       }
     }
   }
@@ -2262,10 +1240,8 @@
     const newValue = input.value;
     if (newValue === input.dataset.lastSavedValue) return;
 
-    const isLinux = input.dataset.platform === 'linux';
-    const endpoint = isLinux
-      ? `/api/v1/linux/clients/${encodeURIComponent(computerName)}/description`
-      : `/api/v1/clients/${encodeURIComponent(computerName)}/description`;
+
+    const endpoint = `/api/v1/clients/${encodeURIComponent(computerName)}/description`;
 
     input.disabled = true;
     fetch(endpoint, {
@@ -2278,8 +1254,8 @@
       .then(({ ok, data }) => {
         if (!ok) throw new Error(data.error || 'Save failed');
         input.dataset.lastSavedValue = data.description;
-        const list = isLinux ? (state.linuxClients || []) : (state.clients || []);
-        const key = isLinux ? 'hostname' : 'computerName';
+        const list = state.clients;
+        const key = 'computerName';
         const client = list.find(c => c[key] === computerName);
         if (client) client.adDescription = data.description;
       })
@@ -2377,154 +1353,15 @@
       });
   }
 
-  function loadSoftwareRepositoryCredentials() {
-    fetch('/api/v1/software-repository/settings', { cache: 'no-store' })
-      .then(response => {
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        return response.json();
-      })
-      .then(data => {
-        byId('softwareRepoPath').value = data.path || '';
-        byId('softwareRepoUsername').value = data.username || '';
-        byId('softwareRepoScanInterval').value = data.scanIntervalMinutes || 60;
-        applyPasswordPlaceholder('softwareRepoPassword', !!data.hasPassword, 'leave blank to keep the current one');
-      })
-      .catch(() => {});
-  }
-
-  function saveSoftwareRepositoryCredentials() {
-    const path = byId('softwareRepoPath').value.trim();
-    const username = byId('softwareRepoUsername').value.trim();
-    const password = byId('softwareRepoPassword').value;
-    const scanIntervalMinutes = Number(byId('softwareRepoScanInterval').value) || 60;
-    const messageElement = byId('softwareRepoMessage');
-
-    byId('softwareRepoSaveButton').disabled = true;
-    fetch('/api/v1/software-repository/settings', {
-      method: 'POST',
-      cache: 'no-store',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ path, username, password, scanIntervalMinutes })
-    })
-      .then(response => {
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        return response.json();
-      })
-      .then(() => {
-        byId('softwareRepoPassword').value = '';
-        showSavedMessage(messageElement, 'Saved.', false);
-        loadSoftwareRepositoryCredentials();
-      })
-      .catch(error => {
-        showSavedMessage(messageElement, `Failed to save: ${error.message}`, true);
-      })
-      .finally(() => {
-        byId('softwareRepoSaveButton').disabled = false;
-      });
-  }
-
-  function clearSoftwareRepositoryCredentials() {
-    if (!window.confirm('Delete the saved software repository credentials?')) return;
-    fetch('/api/v1/software-repository/settings', {
-      method: 'POST',
-      cache: 'no-store',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ clear: true })
-    })
-      .then(response => {
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        return response.json();
-      })
-      .then(() => loadSoftwareRepositoryCredentials())
-      .catch(error => window.alert(`Failed to clear: ${error.message}`));
-  }
-
-  function loadOutboundProxySettings() {
-    fetch('/api/v1/outbound-proxy', { cache: 'no-store' })
-      .then(response => {
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        return response.json();
-      })
-      .then(data => {
-        byId('outboundProxyHost').value = data.host || '';
-        byId('outboundProxyPort').value = data.port || '';
-        byId('outboundProxyUsername').value = data.username || '';
-        applyPasswordPlaceholder('outboundProxyPassword', !!data.hasPassword, 'leave blank to keep the current one');
-      })
-      .catch(() => {});
-  }
-
-  function saveOutboundProxySettings() {
-    const host = byId('outboundProxyHost').value.trim();
-    const port = Number(byId('outboundProxyPort').value) || 0;
-    const username = byId('outboundProxyUsername').value.trim();
-    const password = byId('outboundProxyPassword').value;
-    const messageElement = byId('outboundProxyMessage');
-
-    byId('outboundProxySaveButton').disabled = true;
-    fetch('/api/v1/outbound-proxy', {
-      method: 'POST',
-      cache: 'no-store',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ host, port, username, password })
-    })
-      .then(response => {
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        return response.json();
-      })
-      .then(() => {
-        byId('outboundProxyPassword').value = '';
-        showSavedMessage(messageElement, 'Saved.', false);
-        loadOutboundProxySettings();
-      })
-      .catch(error => {
-        showSavedMessage(messageElement, `Failed to save: ${error.message}`, true);
-      })
-      .finally(() => {
-        byId('outboundProxySaveButton').disabled = false;
-      });
-  }
-
-  function clearOutboundProxySettings() {
-    if (!window.confirm('Clear the saved outbound proxy settings?')) return;
-    fetch('/api/v1/outbound-proxy', {
-      method: 'POST',
-      cache: 'no-store',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ clear: true })
-    })
-      .then(response => {
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        return response.json();
-      })
-      .then(() => loadOutboundProxySettings())
-      .catch(error => window.alert(`Failed to clear: ${error.message}`));
-  }
-
-  // pollInstallJob's onComplete only fires once the whole job finishes -
-  // for a batch push to many machines, the merged table previously stayed
-  // unchanged until every target was done, even though job.results already
-  // grows one entry per target as each one finishes (RunClientActionJob
-  // appends and saves after each target, run sequentially). This removes a
-  // completed target from the underlying data (not just the current
-  // page's DOM - a page-scoped removal could show a false "every client is
-  // up to date" while a later page still had outdated rows) and re-renders
-  // through the normal pipeline, so pagination/OS-filter/sort/selection-
-  // state/outdated counts all stay correct. A failed target is
-  // deliberately left in - it's still outdated and may need a retry.
-  // platform scopes the removal to the sub-job that just progressed
-  // (Windows and Linux poll independently, see startMergedUpdatesPush), so
-  // a Windows job completing a target never touches a same-named Linux row
-  // and vice versa.
   function pruneCompletedUpdateTargets(job, platform) {
     const results = job.results || [];
     const completedTargets = new Set(results.filter(result => result.status === 'completed').map(result => result.target));
     if (completedTargets.size === 0) return;
 
-    const data = platform === 'windows' ? state.clientUpdates : state.linuxClientUpdates;
+    const data = state.clientUpdates;
     if (!data || !data.updates) return;
     const remaining = data.updates.filter(entry => {
-      const target = platform === 'windows' ? entry.computerName : (entry.target || entry.hostname);
+      const target = entry.computerName;
       return !completedTargets.has(target);
     });
     if (remaining.length === data.updates.length) return;
@@ -2559,11 +1396,11 @@
     } else if (totalSelectedCount === allKeys.length) {
       hint.innerHTML = `All ${allKeys.length} matching selected. <button class="link-button" type="button" id="updatesClearSelectionButton">Clear selection</button>`;
       hint.classList.remove('hidden');
-      byId('updatesClearSelectionButton').addEventListener('click', clearUpdatesSelection);
+
     } else if (selectAllCheckbox.checked) {
       hint.innerHTML = `All ${pageKeys.length} on this page selected. <button class="link-button" type="button" id="updatesSelectAllMatchingButton">Select all ${allKeys.length} matching</button>`;
       hint.classList.remove('hidden');
-      byId('updatesSelectAllMatchingButton').addEventListener('click', selectAllMatchingUpdates);
+
     } else {
       hint.classList.add('hidden');
     }
@@ -2579,17 +1416,13 @@
     renderMergedUpdatesTable();
   }
 
-  // Single gate for the merged "Update selected" button: at least one row
-  // checked (either platform), AND - only relevant when a Linux row is
-  // checked - "trust new host keys" isn't left checked without its
-  // acknowledgement checkbox (mirrors Deploy > Actions' own pairing rule).
   function updateUpdatesSelectionState() {
     // state.selectedUpdates, not a DOM query - the whole point of this
     // feature is a selection that can span pages the current render
     // doesn't have checkboxes for at all.
     const anyChecked = state.selectedUpdates.size > 0;
-    const trustChecked = byId('linuxUpdatesTrustNewHostKeys').checked;
-    const acknowledgeChecked = byId('linuxUpdatesAcknowledgeHostKeyRisk').checked;
+
+
     byId('updatesPushButton').disabled = !anyChecked || (trustChecked && !acknowledgeChecked);
   }
 
@@ -2601,76 +1434,18 @@
   // source and its own status/poll target - so a mixed selection needs no
   // extra UI, just two ordinary pushes running side by side.
   function startMergedUpdatesPush() {
-    // state.selectedUpdates so a "select all N matching" selection spanning
-    // pages this render never put a checkbox on the page for is included -
-    // a plain DOM query here would silently drop everything except whatever
-    // happens to be the currently-rendered page.
-    const selected = Array.from(state.selectedUpdates).map(key => {
-      const separatorIndex = key.indexOf('|');
-      return { platform: key.slice(0, separatorIndex), target: key.slice(separatorIndex + 1) };
-    });
-    const windowsTargets = selected.filter(entry => entry.platform === 'windows').map(entry => entry.target);
-    const linuxTargets = selected.filter(entry => entry.platform === 'linux').map(entry => entry.target);
-    if (windowsTargets.length === 0 && linuxTargets.length === 0) return;
-
+    const targets = Array.from(state.selectedUpdates).map(key => key.slice(key.indexOf('|') + 1));
+    if (!targets.length) return;
+    const manual = byId('updatesWinRmAuthMode').value === 'manual';
+    const payload = {mode:'windows', targets:targets.join('\n'), serverUrl:`${window.location.origin}/api/v1/inventory`, winRmAuthMode: manual ? 'manual' : 'global', username:manual ? byId('updatesUsername').value : '', password:manual ? byId('updatesPassword').value : ''};
     byId('updatesPushButton').disabled = true;
-    const serverUrl = `${window.location.origin}/api/v1/inventory`;
-
-    if (windowsTargets.length > 0) {
-      const winRmAuthMode = byId('updatesWinRmAuthMode').value;
-      const username = winRmAuthMode === 'manual' ? byId('updatesUsername').value.trim() : '';
-      const password = winRmAuthMode === 'manual' ? byId('updatesPassword').value : '';
-      fetch('/api/v1/client-install', {
-        method: 'POST',
-        cache: 'no-store',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ targets: windowsTargets.join('\n'), mode: 'force-windows', serverUrl, winRmAuthMode, username, password, force: false, addToTrustedHosts: false })
-      })
-        .then(response => response.json().then(data => ({ ok: response.ok, status: response.status, data })))
-        .then(({ ok, status, data }) => {
-          if (!ok) throw new Error(data.error || `HTTP ${status}`);
-          state.updateJobId = data.jobId;
-          state.installHistorySelectedJobId = state.updateJobId;
-          if (state.updatePollTimer) window.clearInterval(state.updatePollTimer);
-          pollInstallJob(state.updateJobId, () => loadClientUpdates(), 'updatePollTimer', job => pruneCompletedUpdateTargets(job, 'windows'));
-          state.updatePollTimer = window.setInterval(() => pollInstallJob(state.updateJobId, () => loadClientUpdates(), 'updatePollTimer', job => pruneCompletedUpdateTargets(job, 'windows')), 3000);
-          updateFleetActionsBadge();
-          updateSoftwarePushBadge();
-        })
-        .catch(error => {
-          window.alert(`Failed to start update job: ${error.message}`);
-        })
-        .finally(updateUpdatesSelectionState);
-    }
-
-    if (linuxTargets.length > 0) {
-      const sshAuthMode = byId('linuxUpdatesAuthMode').value;
-      const sshUsername = sshAuthMode === 'global' ? '' : byId('linuxUpdatesUsername').value.trim();
-      const sshPassword = sshAuthMode === 'manual' ? byId('linuxUpdatesPassword').value : '';
-      const trustNewHostKeys = byId('linuxUpdatesTrustNewHostKeys').checked;
-      const acknowledgeHostKeyRisk = byId('linuxUpdatesAcknowledgeHostKeyRisk').checked;
-      fetch('/api/v1/client-install', {
-        method: 'POST',
-        cache: 'no-store',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ targets: linuxTargets.join('\n'), mode: 'force-linux', sshAuthMode, sshUsername, sshPassword, trustNewHostKeys, acknowledgeHostKeyRisk })
-      })
-        .then(response => response.json().then(data => ({ ok: response.ok, status: response.status, data })))
-        .then(({ ok, status, data }) => {
-          if (!ok) throw new Error(data.error || `HTTP ${status}`);
-          state.linuxUpdatesJobId = data.jobId;
-          state.installHistorySelectedJobId = state.linuxUpdatesJobId;
-          if (state.linuxUpdatesPollTimer) window.clearInterval(state.linuxUpdatesPollTimer);
-          pollInstallJob(state.linuxUpdatesJobId, () => loadLinuxClientUpdates(), 'linuxUpdatesPollTimer', job => pruneCompletedUpdateTargets(job, 'linux'));
-          state.linuxUpdatesPollTimer = window.setInterval(() => pollInstallJob(state.linuxUpdatesJobId, () => loadLinuxClientUpdates(), 'linuxUpdatesPollTimer', job => pruneCompletedUpdateTargets(job, 'linux')), 3000);
-          updateFleetActionsBadge();
-          updateSoftwarePushBadge();
-        })
-        .catch(error => {
-          window.alert(`Failed to start update job: ${error.message}`);
-        })
-        .finally(updateUpdatesSelectionState);
-    }
+    fetch('/api/v1/client-install',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)})
+      .then(async r => {const data = await r.json(); if(!r.ok) throw new Error(data.error || `HTTP ${r.status}`); return data;})
+      .then(data => {state.updateJobId=data.jobId;state.installHistorySelectedJobId=data.jobId;
+        if(state.updatePollTimer)window.clearInterval(state.updatePollTimer);
+        const poll=()=>pollInstallJob(data.jobId,loadClientUpdates,'updatePollTimer',job=>pruneCompletedUpdateTargets(job,'windows'));
+        poll();state.updatePollTimer=window.setInterval(poll,3000);updateFleetActionsBadge();})
+      .catch(error=>window.alert(`Client update failed: ${error.message}`)).finally(updateUpdatesSelectionState);
   }
 
   function loadPackageStatus() {
@@ -2708,62 +1483,6 @@
       : data.enrollmentTokenConfigured
         ? 'This package embeds the server\'s current shared ingestion token in plaintext - readable by every domain computer if deployed via SYSVOL. Check "Use Enrollment Token" above for a narrower, revocable alternative. The client installs to <code>%ProgramData%\\WindowsInventoryLite\\client-data</code>.'
         : 'This package embeds the server\'s current shared ingestion token in plaintext - readable by every domain computer if deployed via SYSVOL. Set an Enrollment Token (Settings > Server) for a narrower, revocable alternative. The client installs to <code>%ProgramData%\\WindowsInventoryLite\\client-data</code>.';
-  }
-
-  function loadLinuxPackageStatus() {
-    fetch('/api/v1/linux-client-package', { cache: 'no-store' })
-      .then(response => {
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        return response.json();
-      })
-      .then(data => {
-        const statusText = data.binaryPresent
-          ? `Linux client binary present (v${escapeHtml(data.binaryVersion || 'unknown')}).`
-          : 'No Linux client binary found - run Build-LinuxClient.ps1 and place the output in the Linux client package directory first.';
-        byId('linuxPkgStatus').textContent = statusText;
-        // Only overwrite the auto-filled default (see the init-time
-        // window.location.origin assignment) when the server actually has
-        // a saved value - an unconditional assignment here would blank the
-        // field with '' on every page load until something is saved once,
-        // same guard as loadPackageStatus's Windows pkgServerUrl above.
-        if (data.serverUrl) byId('linuxPkgServerUrl').value = data.serverUrl;
-        byId('linuxPkgIntervalHours').value = data.intervalHours || 6;
-        byId('linuxPkgStatusIntervalMinutes').value = data.statusIntervalMinutes || 30;
-      })
-      .catch(error => {
-        byId('linuxPkgStatus').textContent = `Linux package status unavailable: ${error.message}`;
-      });
-  }
-
-  function saveLinuxPackageConfig() {
-    const serverUrl = byId('linuxPkgServerUrl').value.trim();
-    const intervalHours = Number(byId('linuxPkgIntervalHours').value) || 6;
-    const statusIntervalMinutes = Number(byId('linuxPkgStatusIntervalMinutes').value) || 30;
-
-    if (!serverUrl) {
-      window.alert('Enter server URL.');
-      return;
-    }
-
-    byId('linuxPkgSaveButton').disabled = true;
-    fetch('/api/v1/linux-client-package/configure', {
-      method: 'POST',
-      cache: 'no-store',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ serverUrl, intervalHours, statusIntervalMinutes })
-    })
-      .then(response => response.json().then(data => ({ ok: response.ok, data })))
-      .then(({ ok, data }) => {
-        if (!ok) throw new Error(data.error || 'Save failed');
-        showSavedMessage(byId('linuxPkgMessage'), 'Saved.', false);
-        loadLinuxPackageStatus();
-      })
-      .catch(error => {
-        showSavedMessage(byId('linuxPkgMessage'), `Save failed: ${error.message}`, true);
-      })
-      .finally(() => {
-        byId('linuxPkgSaveButton').disabled = false;
-      });
   }
 
   function renderPackageStatus(data) {
@@ -2853,100 +1572,6 @@
     byId('certStatus').innerHTML = parts.join(' &nbsp;&middot;&nbsp; ');
   }
 
-  function loadWsusCabStatus() {
-    fetch('/api/v1/windows-updates/cab-status', { cache: 'no-store' })
-      .then(response => {
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        return response.json();
-      })
-      .then(data => renderWsusCabStatus(data))
-      .catch(error => {
-        byId('wsusCabStatus').textContent = `WSUS cab status unavailable: ${error.message}`;
-      });
-  }
-
-  function renderWsusCabStatus(data) {
-    state.wsusCabStatus = data;
-    if (!data.present) {
-      byId('wsusCabStatus').textContent = 'No wsusscn2.cab file placed yet.';
-    } else {
-      const sizeText = formatFileSize(data.sizeBytes || 0);
-      const parts = [
-        'Size: ' + sizeText,
-        'Modified: ' + escapeHtml(formatDateTime(data.modifiedUtc)),
-        'Hash: ' + escapeHtml((data.hash || '').substring(0, 12)) + '...'
-      ];
-      byId('wsusCabStatus').innerHTML = parts.join(' &nbsp;&middot;&nbsp; ');
-    }
-
-    // renderWsusCabStatus can run again on a later poll of this settings
-    // subview - remove any previously-inserted attempt line first so
-    // repeated polls update it in place instead of stacking duplicates.
-    const existingAttemptLine = document.getElementById('wsusLastAttempt');
-    if (existingAttemptLine) existingAttemptLine.remove();
-
-    if (data.lastAttemptUtc) {
-      const resultText = data.lastAttemptResult === 'success'
-        ? 'succeeded'
-        : `failed (${data.lastAttemptErrorCategory || 'unknown'}: ${data.lastAttemptErrorMessage || ''})`;
-      const attemptLine = document.createElement('p');
-      attemptLine.id = 'wsusLastAttempt';
-      attemptLine.className = 'cert-hint';
-      attemptLine.textContent = `Last download attempt (${data.lastAttemptSource}): ${formatDateTime(data.lastAttemptUtc)} - ${resultText}`;
-      byId('wsusCabStatus').insertAdjacentElement('afterend', attemptLine);
-    }
-  }
-
-  function loadWsusDownloadSchedule() {
-    fetch('/api/v1/windows-updates/download-schedule', { cache: 'no-store' })
-      .then(response => {
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        return response.json();
-      })
-      .then(data => {
-        byId('wsusScheduleMode').value = data.mode || 'off';
-        byId('wsusScheduleDayOfWeek').value = String(data.dayOfWeek != null ? data.dayOfWeek : 2);
-        byId('wsusScheduleDayOfMonth').value = data.dayOfMonth || 1;
-        byId('wsusScheduleTimeUtc').value = data.timeUtc || '03:00';
-        updateWsusScheduleFieldVisibility();
-      })
-      .catch(() => {});
-  }
-
-  function updateWsusScheduleFieldVisibility() {
-    const mode = byId('wsusScheduleMode').value;
-    byId('wsusScheduleDayOfWeekField').classList.toggle('hidden', mode !== 'weekly');
-    byId('wsusScheduleDayOfMonthField').classList.toggle('hidden', mode !== 'monthly');
-  }
-
-  function saveWsusDownloadSchedule() {
-    const mode = byId('wsusScheduleMode').value;
-    const dayOfWeek = Number(byId('wsusScheduleDayOfWeek').value);
-    const dayOfMonth = Number(byId('wsusScheduleDayOfMonth').value);
-    const timeUtc = byId('wsusScheduleTimeUtc').value.trim();
-    const messageElement = byId('wsusScheduleMessage');
-
-    byId('wsusScheduleSaveButton').disabled = true;
-    fetch('/api/v1/windows-updates/download-schedule', {
-      method: 'POST',
-      cache: 'no-store',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ mode, dayOfWeek, dayOfMonth, timeUtc })
-    })
-      .then(r => r.json().then(data => ({ ok: r.ok, data })))
-      .then(({ ok, data }) => {
-        if (!ok) throw new Error(data.error || 'Failed to save.');
-        showSavedMessage(messageElement, 'Schedule saved.', false);
-        loadWsusDownloadSchedule();
-      })
-      .catch(error => {
-        showSavedMessage(messageElement, error.message, true);
-      })
-      .finally(() => {
-        byId('wsusScheduleSaveButton').disabled = false;
-      });
-  }
-
   // A trigger click only starts the download - the real work runs on a
   // background thread and the POST response ("started") arrives almost
   // instantly, well before a 600+ MB transfer finishes. Previously the
@@ -2958,72 +1583,8 @@
   // confusingly-experienced attempts. This now keeps the button disabled
   // and actively polls cab-status until a genuinely new attempt (by
   // server-issued timestamp, not a guessed duration) shows up.
-  const wsusDownloadPollIntervalMs = 3000;
-  const wsusDownloadPollMaxMs = 10 * 60 * 1000;
 
-  function triggerWsusCabDownloadNow() {
-    const messageElement = byId('wsusScheduleMessage');
-    const button = byId('wsusDownloadNowButton');
-    const previousAttemptUtc = state.wsusCabStatus ? (state.wsusCabStatus.lastAttemptUtc || '') : '';
 
-    button.disabled = true;
-    messageElement.className = 'pkg-message';
-    messageElement.textContent = 'Starting download...';
-    messageElement.classList.remove('hidden');
-
-    fetch('/api/v1/windows-updates/cab-download-now', { method: 'POST', cache: 'no-store' })
-      .then(r => r.json().then(data => ({ ok: r.ok, data })))
-      .then(({ ok, data }) => {
-        if (!ok) throw new Error(data.error || 'Failed to start download.');
-        messageElement.textContent = 'Download in progress - this can take a few minutes for a large file...';
-        pollWsusCabDownloadCompletion(previousAttemptUtc, Date.now());
-      })
-      .catch(error => {
-        showSavedMessage(messageElement, error.message, true);
-        button.disabled = false;
-      });
-  }
-
-  function pollWsusCabDownloadCompletion(previousAttemptUtc, startedAtMs) {
-    const messageElement = byId('wsusScheduleMessage');
-    const button = byId('wsusDownloadNowButton');
-
-    if (state.wsusDownloadPollTimer) {
-      window.clearInterval(state.wsusDownloadPollTimer);
-    }
-
-    state.wsusDownloadPollTimer = window.setInterval(() => {
-      fetch('/api/v1/windows-updates/cab-status', { cache: 'no-store' })
-        .then(response => {
-          if (!response.ok) throw new Error(`HTTP ${response.status}`);
-          return response.json();
-        })
-        .then(data => {
-          const attemptCompleted = data.lastAttemptUtc && data.lastAttemptUtc !== previousAttemptUtc;
-          const timedOut = Date.now() - startedAtMs > wsusDownloadPollMaxMs;
-          if (!attemptCompleted && !timedOut) {
-            if (typeof data.downloadBytesReceived === 'number') {
-              messageElement.textContent = `Download in progress - ${formatDownloadProgressText(data.downloadBytesReceived, data.downloadTotalBytes)}`;
-            }
-            return;
-          }
-          window.clearInterval(state.wsusDownloadPollTimer);
-          state.wsusDownloadPollTimer = null;
-          button.disabled = false;
-          renderWsusCabStatus(data);
-          if (attemptCompleted) {
-            messageElement.classList.add('hidden');
-          } else {
-            showSavedMessage(messageElement, 'Still running after 10 minutes - check the status above once it finishes.', false);
-          }
-        })
-        .catch(() => {
-          // Transient poll failure - keep trying on the next tick rather
-          // than giving up on one dropped request; wsusDownloadPollMaxMs
-          // above still bounds how long this can go on for.
-        });
-    }, wsusDownloadPollIntervalMs);
-  }
 
   function deleteCertificate() {
     const data = state.certificateStatus || {};
@@ -3172,16 +1733,6 @@
     });
   }
 
-  function updateWindowsUpdateInstallWindowFieldVisibility() {
-    const enabled = byId('windowsUpdateInstallWindowEnabled').checked;
-    byId('windowsUpdateInstallWindowFields').classList.toggle('hidden', !enabled);
-  }
-
-  function updateThirdPartySoftwareInstallWindowFieldVisibility() {
-    const enabled = byId('thirdPartySoftwareInstallWindowEnabled').checked;
-    byId('thirdPartySoftwareInstallWindowFields').classList.toggle('hidden', !enabled);
-  }
-
   function updateAdSyncIntervalField() {
     const isTimerMode = byId('generalAdSyncMode').value === 'timer';
     byId('generalAdSyncIntervalField').classList.toggle('hidden', !isTimerMode);
@@ -3271,8 +1822,8 @@
         byId('generalIngestionRejectionLogMaxEntries').value = data.ingestionRejectionLogMaxEntries || 5000;
         byId('generalTokenOverlapHours').value = data.tokenOverlapHours || 24;
         byId('generalInstallLogRetentionDays').value = data.installLogRetentionDays || 30;
-        byId('generalSoftwareJobAttemptLogRetentionDays').value = data.softwareJobAttemptLogRetentionDays || 90;
-        byId('generalSoftwareJobAttemptLogMaxEntries').value = data.softwareJobAttemptLogMaxEntries || 5000;
+
+
         byId('generalPort').value = data.port || 8080;
         byId('generalEnableHttp').checked = data.enableHttp !== false;
         byId('generalHttpsPort').value = data.httpsPort || 8443;
@@ -3326,40 +1877,13 @@
         byId('generalAdComputerImportOUs').value = data.adComputerImportOUs || '';
         updateAdIdentityFields();
         byId('windowsDefaultIntervalHours').value = data.windowsDefaultIntervalHours || 6;
-        byId('windowsUpdateCheckIntervalHours').value = data.windowsUpdateCheckIntervalHours || 6;
-        byId('thirdPartySoftwareCheckIntervalHours').value = data.thirdPartySoftwareCheckIntervalHours || 6;
+
+
         byId('windowsEnableClientSelfUpdate').checked = !!data.enableWindowsClientSelfUpdate;
-        byId('windowsUpdateInstallWindowEnabled').checked = !!data.windowsUpdateInstallWindowEnabled;
-        byId('windowsUpdateInstallWindowStartUtc').value = data.windowsUpdateInstallWindowStartUtc || '02:00';
-        byId('windowsUpdateInstallWindowEndUtc').value = data.windowsUpdateInstallWindowEndUtc || '04:00';
-        byId('windowsUpdateInstallWindowJitterMinutes').value = data.windowsUpdateInstallWindowJitterMinutes != null ? data.windowsUpdateInstallWindowJitterMinutes : 30;
-        byId('thirdPartySoftwareInstallWindowEnabled').checked = !!data.thirdPartySoftwareInstallWindowEnabled;
-        byId('thirdPartySoftwareInstallWindowStartUtc').value = data.thirdPartySoftwareInstallWindowStartUtc || '02:00';
-        byId('thirdPartySoftwareInstallWindowEndUtc').value = data.thirdPartySoftwareInstallWindowEndUtc || '04:00';
-        byId('thirdPartySoftwareInstallWindowJitterMinutes').value = data.thirdPartySoftwareInstallWindowJitterMinutes != null ? data.thirdPartySoftwareInstallWindowJitterMinutes : 30;
-        updateWindowsUpdateInstallWindowFieldVisibility();
-        updateThirdPartySoftwareInstallWindowFieldVisibility();
+
       })
       .catch(error => {
         showSavedMessage(byId('adSettingsMessage'), `Settings unavailable: ${error.message}`, true);
-      });
-  }
-
-  function loadLinuxSettings() {
-    fetch('/api/v1/server/settings', { cache: 'no-store' })
-      .then(response => {
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        return response.json();
-      })
-      .then(data => {
-        byId('generalPreferredLinuxSubnet').value = data.preferredLinuxSubnet || '';
-        byId('linuxDefaultIntervalHours').value = data.linuxDefaultIntervalHours || 6;
-        byId('linuxDefaultStatusIntervalMinutes').value = data.linuxDefaultStatusIntervalMinutes || 30;
-        byId('linuxDefaultInstallPath').value = data.linuxDefaultInstallPath || '/opt/windows-inventory-lite';
-        byId('linuxEnableClientSelfUpdate').checked = !!data.enableLinuxClientSelfUpdate;
-      })
-      .catch(error => {
-        showSavedMessage(byId('linuxTargetingMessage'), `Settings unavailable: ${error.message}`, true);
       });
   }
 
@@ -3501,9 +2025,8 @@
     if (disablingIngestionToken && !acknowledgeIngestionTokenRisk) {
       const confirmed = window.confirm(
         "Turning this off means anyone who can reach this server's port can submit inventory reports with no token at all - "
-          + 'both /api/v1/inventory and /api/v1/linux/inventory will accept any request, unauthenticated. '
-          + 'It does not affect the software-distribution endpoints (share connection info, job assignments, job results): '
-          + 'those always require a matching token, whatever this setting says. Continue?'
+          + '/api/v1/inventory will accept any request, unauthenticated. '
+          + 'Continue?'
       );
       if (!confirmed) return;
       acknowledgeIngestionTokenRisk = true;
@@ -3536,8 +2059,8 @@
     const ingestionRejectionLogRetentionDays = Number.parseInt(byId('generalIngestionRejectionLogRetentionDays').value, 10) || 30;
     const ingestionRejectionLogMaxEntries = Number.parseInt(byId('generalIngestionRejectionLogMaxEntries').value, 10) || 5000;
     const installLogRetentionDays = Number.parseInt(byId('generalInstallLogRetentionDays').value, 10) || 30;
-    const softwareJobAttemptLogRetentionDays = Number.parseInt(byId('generalSoftwareJobAttemptLogRetentionDays').value, 10) || 90;
-    const softwareJobAttemptLogMaxEntries = Number.parseInt(byId('generalSoftwareJobAttemptLogMaxEntries').value, 10) || 5000;
+
+
     const debugLogEnabled = byId('generalDebugLogEnabled').checked;
     const debugLogRetentionDays = Number.parseInt(byId('generalDebugLogRetentionDays').value, 10) || 7;
     const debugLogMaxSizeMb = Number.parseFloat(byId('generalDebugLogMaxSizeMb').value) || 10;
@@ -3549,7 +2072,7 @@
       method: 'POST',
       cache: 'no-store',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ installLogRetentionDays, ingestionRejectionLogRetentionDays, ingestionRejectionLogMaxEntries, softwareJobAttemptLogRetentionDays, softwareJobAttemptLogMaxEntries, debugLogEnabled, debugLogRetentionDays, debugLogMaxSizeMb })
+      body: JSON.stringify({ installLogRetentionDays, ingestionRejectionLogRetentionDays, ingestionRejectionLogMaxEntries,   debugLogEnabled, debugLogRetentionDays, debugLogMaxSizeMb })
     })
       .then(response => response.json().then(data => ({ ok: response.ok, data })))
       .then(({ ok, data }) => {
@@ -3603,83 +2126,7 @@
     byId('windowsInstallDefaultsSaveButton').disabled = true;
     byId('windowsInstallDefaultsMessage').className = 'pkg-message hidden';
 
-    fetch('/api/v1/server/settings', {
-      method: 'POST',
-      cache: 'no-store',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        windowsDefaultIntervalHours: Number.parseInt(byId('windowsDefaultIntervalHours').value, 10) || 6,
-        windowsUpdateCheckIntervalHours: Number.parseInt(byId('windowsUpdateCheckIntervalHours').value, 10) || 6,
-        thirdPartySoftwareCheckIntervalHours: Number.parseInt(byId('thirdPartySoftwareCheckIntervalHours').value, 10) || 6
-      })
-    })
-      .then(response => response.json().then(data => ({ ok: response.ok, data })))
-      .then(({ ok, data }) => {
-        if (!ok) throw new Error(data.error || 'Save failed');
-        showSavedMessage(byId('windowsInstallDefaultsMessage'), 'Settings saved.', false);
-      })
-      .catch(error => {
-        showSavedMessage(byId('windowsInstallDefaultsMessage'), `Save failed: ${error.message}`, true);
-      })
-      .finally(() => {
-        byId('windowsInstallDefaultsSaveButton').disabled = false;
-      });
-  }
 
-  function saveWindowsUpdateInstallWindow() {
-    byId('windowsUpdateInstallWindowSaveButton').disabled = true;
-    byId('windowsUpdateInstallWindowMessage').className = 'pkg-message hidden';
-
-    fetch('/api/v1/server/settings', {
-      method: 'POST',
-      cache: 'no-store',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        windowsUpdateInstallWindowEnabled: byId('windowsUpdateInstallWindowEnabled').checked,
-        windowsUpdateInstallWindowStartUtc: byId('windowsUpdateInstallWindowStartUtc').value,
-        windowsUpdateInstallWindowEndUtc: byId('windowsUpdateInstallWindowEndUtc').value,
-        windowsUpdateInstallWindowJitterMinutes: Number.parseInt(byId('windowsUpdateInstallWindowJitterMinutes').value, 10) || 0
-      })
-    })
-      .then(response => response.json().then(data => ({ ok: response.ok, data })))
-      .then(({ ok, data }) => {
-        if (!ok) throw new Error(data.error || 'Save failed');
-        showSavedMessage(byId('windowsUpdateInstallWindowMessage'), 'Settings saved.', false);
-      })
-      .catch(error => {
-        showSavedMessage(byId('windowsUpdateInstallWindowMessage'), `Save failed: ${error.message}`, true);
-      })
-      .finally(() => {
-        byId('windowsUpdateInstallWindowSaveButton').disabled = false;
-      });
-  }
-
-  function saveThirdPartySoftwareInstallWindow() {
-    byId('thirdPartySoftwareInstallWindowSaveButton').disabled = true;
-    byId('thirdPartySoftwareInstallWindowMessage').className = 'pkg-message hidden';
-
-    fetch('/api/v1/server/settings', {
-      method: 'POST',
-      cache: 'no-store',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        thirdPartySoftwareInstallWindowEnabled: byId('thirdPartySoftwareInstallWindowEnabled').checked,
-        thirdPartySoftwareInstallWindowStartUtc: byId('thirdPartySoftwareInstallWindowStartUtc').value,
-        thirdPartySoftwareInstallWindowEndUtc: byId('thirdPartySoftwareInstallWindowEndUtc').value,
-        thirdPartySoftwareInstallWindowJitterMinutes: Number.parseInt(byId('thirdPartySoftwareInstallWindowJitterMinutes').value, 10) || 0
-      })
-    })
-      .then(response => response.json().then(data => ({ ok: response.ok, data })))
-      .then(({ ok, data }) => {
-        if (!ok) throw new Error(data.error || 'Save failed');
-        showSavedMessage(byId('thirdPartySoftwareInstallWindowMessage'), 'Settings saved.', false);
-      })
-      .catch(error => {
-        showSavedMessage(byId('thirdPartySoftwareInstallWindowMessage'), `Save failed: ${error.message}`, true);
-      })
-      .finally(() => {
-        byId('thirdPartySoftwareInstallWindowSaveButton').disabled = false;
-      });
   }
 
   function saveWindowsSelfUpdate() {
@@ -3702,79 +2149,6 @@
       })
       .finally(() => {
         byId('windowsSelfUpdateSaveButton').disabled = false;
-      });
-  }
-
-  function saveLinuxTargeting() {
-    byId('linuxTargetingSaveButton').disabled = true;
-    byId('linuxTargetingMessage').className = 'pkg-message hidden';
-
-    fetch('/api/v1/server/settings', {
-      method: 'POST',
-      cache: 'no-store',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ preferredLinuxSubnet: byId('generalPreferredLinuxSubnet').value.trim() })
-    })
-      .then(response => response.json().then(data => ({ ok: response.ok, data })))
-      .then(({ ok, data }) => {
-        if (!ok) throw new Error(data.error || 'Save failed');
-        showSavedMessage(byId('linuxTargetingMessage'), 'Settings saved.', false);
-      })
-      .catch(error => {
-        showSavedMessage(byId('linuxTargetingMessage'), `Save failed: ${error.message}`, true);
-      })
-      .finally(() => {
-        byId('linuxTargetingSaveButton').disabled = false;
-      });
-  }
-
-  function saveLinuxInstallDefaults() {
-    byId('linuxInstallDefaultsSaveButton').disabled = true;
-    byId('linuxInstallDefaultsMessage').className = 'pkg-message hidden';
-
-    fetch('/api/v1/server/settings', {
-      method: 'POST',
-      cache: 'no-store',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        linuxDefaultIntervalHours: Number.parseInt(byId('linuxDefaultIntervalHours').value, 10) || 6,
-        linuxDefaultStatusIntervalMinutes: Number.parseInt(byId('linuxDefaultStatusIntervalMinutes').value, 10) || 30,
-        linuxDefaultInstallPath: byId('linuxDefaultInstallPath').value.trim()
-      })
-    })
-      .then(response => response.json().then(data => ({ ok: response.ok, data })))
-      .then(({ ok, data }) => {
-        if (!ok) throw new Error(data.error || 'Save failed');
-        showSavedMessage(byId('linuxInstallDefaultsMessage'), 'Settings saved.', false);
-      })
-      .catch(error => {
-        showSavedMessage(byId('linuxInstallDefaultsMessage'), `Save failed: ${error.message}`, true);
-      })
-      .finally(() => {
-        byId('linuxInstallDefaultsSaveButton').disabled = false;
-      });
-  }
-
-  function saveLinuxSelfUpdate() {
-    byId('linuxSelfUpdateSaveButton').disabled = true;
-    byId('linuxSelfUpdateMessage').className = 'pkg-message hidden';
-
-    fetch('/api/v1/server/settings', {
-      method: 'POST',
-      cache: 'no-store',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ enableLinuxClientSelfUpdate: byId('linuxEnableClientSelfUpdate').checked })
-    })
-      .then(response => response.json().then(data => ({ ok: response.ok, data })))
-      .then(({ ok, data }) => {
-        if (!ok) throw new Error(data.error || 'Save failed');
-        showSavedMessage(byId('linuxSelfUpdateMessage'), 'Settings saved.', false);
-      })
-      .catch(error => {
-        showSavedMessage(byId('linuxSelfUpdateMessage'), `Save failed: ${error.message}`, true);
-      })
-      .finally(() => {
-        byId('linuxSelfUpdateSaveButton').disabled = false;
       });
   }
 
@@ -3819,13 +2193,9 @@
           // the token-presence-only message below would tell them.
           byId('ingestionTokenStatusText').textContent = 'No token configured, but enforcement is on - inventory ingestion is currently rejecting every request. Regenerate to set a token.';
         } else if (!data.configured) {
-          // The software-distribution endpoints always require a matching
-          // token (they are not governed by RequireIngestionToken), so with
-          // no token configured at all they reject every client - worth
-          // saying here, since it is otherwise a silent fleet-wide stall.
-          byId('ingestionTokenStatusText').textContent = 'No token configured - inventory ingestion is unauthenticated, and software distribution is rejecting every client request. Regenerate to set one.';
+          byId('ingestionTokenStatusText').textContent = 'No token configured. Inventory ingestion is unauthenticated. Regenerate to set a token.';
         } else if (!data.requireIngestionToken) {
-          byId('ingestionTokenStatusText').textContent = 'A token is configured, but enforcement is off - inventory ingestion currently accepts requests with no token. Software distribution still requires this token.';
+          byId('ingestionTokenStatusText').textContent = 'A token is configured, but enforcement is off. Inventory ingestion currently accepts requests with no token.';
         } else {
           byId('ingestionTokenStatusText').textContent = 'A token is configured and required for inventory ingestion.';
         }
@@ -3991,13 +2361,6 @@
       });
   }
 
-  // Deliberately reads/writes the general settings endpoint, not
-  // /api/v1/server/admin-password - that endpoint's Save (changeAdminPassword
-  // below) unconditionally requires re-entering the current password and a
-  // new password >= 8 characters, which would be wrong UX for saving an
-  // unrelated numeric setting. This mirrors the "Windows/Linux Client update
-  // credentials" blocks elsewhere in Settings: an independently-saved
-  // .settings-block living on a tab that also has its own main Save button.
   function loadLoginLockoutSettings() {
     fetch('/api/v1/server/settings', { cache: 'no-store' })
       .then(response => {
@@ -4514,597 +2877,29 @@
       });
   }
 
-  function loadWsusMissingSummary() {
-    fetch('/api/v1/windows-updates/missing-summary', { cache: 'no-store' })
-      .then(response => {
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        return response.json();
-      })
-      .then(data => {
-        state.wsusMissingSummary = data.missingUpdates || [];
-        populateWsusMissingMachineFilterOptions();
-        renderWsusMissingSummary();
-      })
-      .catch(error => {
-        byId('windowsUpdatesMissingBody').innerHTML = `<tr><td colspan="5" class="empty">Missing-update summary unavailable: ${escapeHtml(error.message)}</td></tr>`;
-      });
-  }
-
   // Options come from the live data (computerNames, already sent by the
   // server alongside machineCount but unused until now) rather than a
   // fixed list - there is no separate "list of all Windows clients" this
   // view would otherwise draw from without a second request. Keeps the
   // admin's current selection across a reload as long as that machine is
   // still present in the new data.
-  function populateWsusMissingMachineFilterOptions() {
-    const select = byId('windowsUpdatesMissingMachineFilter');
-    const previousValue = select.value;
-    const machines = new Set();
-    (state.wsusMissingSummary || []).forEach(entry => {
-      (entry.computerNames || []).forEach(name => machines.add(name));
-    });
-    const sortedMachines = Array.from(machines).sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }));
-    select.innerHTML = '<option value="">All machines</option>' +
-      sortedMachines.map(name => `<option value="${escapeHtml(name)}">${escapeHtml(name)}</option>`).join('');
-    if (sortedMachines.indexOf(previousValue) !== -1) {
-      select.value = previousValue;
-    }
-  }
-
-  function wsusMissingSortValue(entry, key) {
-    switch (key) {
-      case 'kbId': return (entry.kbId || '').toLowerCase();
-      case 'title': return (entry.title || '').toLowerCase();
-      case 'severity': return (entry.severity || '').toLowerCase();
-      case 'machineCount': return entry.machineCount || 0;
-      default: return '';
-    }
-  }
 
   // severityFilter '__none__' means "no MsrcSeverity reported" (WUA leaves
   // this blank for some updates) - kept distinct from '' ("no filter
   // applied"), since both would otherwise collapse to the same empty-string
   // comparison and make "Unspecified" impossible to select on its own.
-  function wsusMissingMatchesFilters(entry, query, severityFilter, machineFilter) {
-    if (query) {
-      const haystack = `${entry.kbId || ''} ${entry.title || ''}`.toLowerCase();
-      if (haystack.indexOf(query) === -1) return false;
-    }
-    if (severityFilter) {
-      if (severityFilter === '__none__') {
-        if (entry.severity) return false;
-      } else if ((entry.severity || '') !== severityFilter) {
-        return false;
-      }
-    }
-    if (machineFilter && (entry.computerNames || []).indexOf(machineFilter) === -1) {
-      return false;
-    }
-    return true;
-  }
+
 
   // Mirrors the server's own NormalizeKbId (WindowsInventoryLiteServer.cs) -
   // strips a leading "KB"/"kb" so a bare-digit kbId (an older catalog entry,
   // saved before the 0.76.2 normalization fix) still compares equal to the
   // "KB"+digits format every real client report always uses.
-  function normalizeKbIdForComparison(kbId) {
-    return (kbId || '').replace(/^kb/i, '');
-  }
-
-  function isKbAlreadyInCatalog(kbId) {
-    const normalized = normalizeKbIdForComparison(kbId);
-    return state.windowsUpdates.some(entry => entry.targetMode === 'missingKb' && normalizeKbIdForComparison(entry.kbId) === normalized);
-  }
-
-  function renderWsusMissingSummary() {
-    renderSortHeaders();
-    const tbody = byId('windowsUpdatesMissingBody');
-    const allRows = state.wsusMissingSummary || [];
-    const query = byId('windowsUpdatesMissingSearch').value.trim().toLowerCase();
-    const severityFilter = byId('windowsUpdatesMissingSeverityFilter').value;
-    const machineFilter = byId('windowsUpdatesMissingMachineFilter').value;
-    const { key: sortKey, dir: sortDir } = state.sort.windowsUpdatesMissing;
-
-    const filtered = allRows.filter(entry => wsusMissingMatchesFilters(entry, query, severityFilter, machineFilter));
-    const rows = applySort(filtered, entry => wsusMissingSortValue(entry, sortKey), sortDir);
-    const emptyMessage = allRows.length === 0
-      ? 'No missing updates reported by any client yet.'
-      : 'No missing updates match the current filters.';
-
-    tbody.innerHTML = rows.map(entry => `
-      <tr>
-        <td class="mono">${escapeHtml(entry.kbId)}</td>
-        <td>${escapeHtml(entry.title || '')}</td>
-        <td>${escapeHtml(entry.severity || '')}</td>
-        <td title="${escapeHtml((entry.computerNames || []).slice().sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' })).join('\n'))}">${entry.machineCount}</td>
-        <td>${isKbAlreadyInCatalog(entry.kbId)
-          ? '<span class="platform-tag">✓ In catalog</span>'
-          : `<button data-add-catalog-for-kb="${escapeHtml(entry.kbId)}" class="export-button" type="button">+ Add catalog entry</button>`}</td>
-      </tr>
-    `).join('') || `<tr><td colspan="5" class="empty">${emptyMessage}</td></tr>`;
-
-    tbody.querySelectorAll('[data-add-catalog-for-kb]').forEach(button => {
-      button.addEventListener('click', () => {
-        const kbId = button.dataset.addCatalogForKb;
-        const missingEntry = allRows.find(e => e.kbId === kbId);
-        openWindowsUpdateForm(null, {
-          targetMode: 'missingKb',
-          kbId,
-          name: (missingEntry && missingEntry.title) || kbId,
-          relativePath: `windows-updates\\${kbId}`
-        });
-        setView('softwareCatalog', 'windowsUpdates-catalog');
-      });
-    });
-  }
-
-  function loadWindowsUpdates() {
-    fetch('/api/v1/windows-updates', { cache: 'no-store' })
-      .then(response => {
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        return response.json();
-      })
-      .then(data => {
-        state.windowsUpdates = data.windowsUpdates || [];
-        renderWindowsUpdates();
-        // Also refresh Missing updates' "already in catalog" badges - this
-        // fetch and loadWsusMissingSummary's are independent and can finish
-        // in either order (loadSoftwareCatalogSubviewData fires both when the
-        // Missing-updates subview loads), so whichever finishes last must
-        // still leave both tables correct.
-        renderWsusMissingSummary();
-      })
-      .catch(error => {
-        byId('windowsUpdatesBody').innerHTML = `<tr><td colspan="9" class="empty">Windows updates are not available: ${escapeHtml(error.message)}</td></tr>`;
-      });
-  }
-
-  function excludedComputerCount(excludedComputersText) {
-    return excludedComputersText.split(/[,;\n]+/).map(s => s.trim()).filter(Boolean).length;
-  }
-
-  function windowsUpdatesCatalogTargetingText(entry) {
-    if (entry.targetMode !== 'missingKb') return entry.targets || '';
-    const parts = [`${(entry.targetedComputerNames || []).length} targeted`];
-    if (entry.excludedComputers) parts.push(`${excludedComputerCount(entry.excludedComputers)} excluded`);
-    return `Auto: ${entry.kbId} (${parts.join(', ')})`;
-  }
 
   // Hover-only detail (matches the Missing updates page's own machine-count
   // tooltip convention) - the visible cell text is just a count, the actual
   // names are one hover away rather than crowding the table.
-  function windowsUpdatesCatalogTargetedTitle(entry) {
-    if (entry.targetMode !== 'missingKb') return '';
-    return (entry.targetedComputerNames || []).slice().sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' })).join('\n');
-  }
-
-  function windowsUpdatesCatalogSortValue(entry, key) {
-    switch (key) {
-      case 'name': return (entry.name || '').toLowerCase();
-      case 'relativePath': return (entry.relativePath || '').toLowerCase();
-      case 'fileSizeBytes': return entry.fileSizeBytes;
-      case 'severity': return (entry.severity || '').toLowerCase();
-      case 'targeting': return windowsUpdatesCatalogTargetingText(entry).toLowerCase();
-      case 'enabled': return entry.enabled ? 1 : 0;
-      default: return '';
-    }
-  }
-
-  function windowsUpdatesCatalogMatchesFilters(entry, query) {
-    if (!query) return true;
-    const haystack = `${entry.name || ''} ${entry.relativePath || ''}`.toLowerCase();
-    return haystack.indexOf(query) !== -1;
-  }
-
-  function renderWindowsUpdates() {
-    renderSortHeaders();
-    const tbody = byId('windowsUpdatesBody');
-    const allRows = state.windowsUpdates;
-    const query = byId('windowsUpdatesCatalogSearch').value.trim().toLowerCase();
-    const { key: sortKey, dir: sortDir } = state.sort.windowsUpdatesCatalog;
-
-    const filtered = allRows.filter(entry => windowsUpdatesCatalogMatchesFilters(entry, query));
-    const rows = applySort(filtered, entry => windowsUpdatesCatalogSortValue(entry, sortKey), sortDir);
-    const emptyMessage = allRows.length === 0 ? 'No Windows updates configured yet.' : 'No entries match the current filter.';
-
-    tbody.innerHTML = rows.map(entry => `
-      <tr>
-        <td>${escapeHtml(entry.name)}</td>
-        <td class="mono">${escapeHtml(entry.relativePath)}</td>
-        <td>${escapeHtml(formatFileSize(entry.fileSizeBytes))}</td>
-        <td>${entry.targetMode === 'missingKb' ? escapeHtml(entry.severity || '') : ''}</td>
-        <td class="mono" title="${escapeHtml(windowsUpdatesCatalogTargetedTitle(entry))}">${escapeHtml(windowsUpdatesCatalogTargetingText(entry))}</td>
-        <td>${entry.enabled ? 'Yes' : 'No'}</td>
-        <td>${windowsUpdatesCatalogDownloadButtonHtml(entry)}</td>
-        <td><button data-edit-windows-update="${escapeHtml(entry.id)}" class="export-button" type="button">Edit</button></td>
-        <td><button data-delete-windows-update="${escapeHtml(entry.id)}" class="export-button" type="button">Delete</button></td>
-      </tr>
-    `).join('') || `<tr><td colspan="9" class="empty">${emptyMessage}</td></tr>`;
-
-    tbody.querySelectorAll('[data-edit-windows-update]').forEach(button => {
-      button.addEventListener('click', () => openWindowsUpdateForm(button.dataset.editWindowsUpdate));
-    });
-    tbody.querySelectorAll('[data-delete-windows-update]').forEach(button => {
-      button.addEventListener('click', () => removeWindowsUpdate(button.dataset.deleteWindowsUpdate));
-    });
-    tbody.querySelectorAll('[data-download-windows-update]').forEach(button => {
-      button.addEventListener('click', () => downloadWindowsUpdateKb(button.dataset.downloadWindowsUpdate));
-    });
-  }
-
-  function windowsUpdatesCatalogDownloadButtonHtml(entry) {
-    if (entry.targetMode !== 'missingKb') return '';
-    const disabled = !entry.downloadUrl;
-    const title = disabled ? 'No client has reported a download URL for this update yet.' : '';
-    return `<button data-download-windows-update="${escapeHtml(entry.id)}" class="export-button" type="button" ${disabled ? 'disabled' : ''} title="${escapeHtmlOrEmpty(title)}">Download</button>`;
-  }
 
   const windowsUpdateKbDownloadPollMaxMs = 120000;
-
-  function downloadWindowsUpdateKb(id) {
-    const entry = state.windowsUpdates.find(e => e.id === id);
-    if (!entry) return;
-    const previousRelativePath = entry.relativePath || '';
-    const button = document.querySelector(`[data-download-windows-update="${id}"]`);
-    if (button) {
-      button.disabled = true;
-      button.textContent = 'Downloading...';
-    }
-
-    fetch(`/api/v1/windows-updates/${encodeURIComponent(id)}/download-now`, { method: 'POST', cache: 'no-store' })
-      .then(response => response.json().then(data => ({ ok: response.ok, data })))
-      .then(({ ok, data }) => {
-        if (!ok) throw new Error(data.error || 'Failed to start download.');
-        pollWindowsUpdateKbDownloadCompletion(id, previousRelativePath, Date.now());
-      })
-      .catch(error => {
-        window.alert(`Failed to start download: ${error.message}`);
-        loadWindowsUpdates();
-      });
-  }
-
-  function formatDownloadProgressText(bytesReceived, totalBytes) {
-    const receivedMb = (bytesReceived / (1024 * 1024)).toFixed(1);
-    if (!totalBytes || totalBytes <= 0) {
-      return `${receivedMb} MB downloaded`;
-    }
-    const totalMb = (totalBytes / (1024 * 1024)).toFixed(1);
-    const percent = Math.round((bytesReceived / totalBytes) * 100);
-    return `${receivedMb} / ${totalMb} MB (${percent}%)`;
-  }
-
-  function pollWindowsUpdateKbDownloadCompletion(id, previousRelativePath, startedAtMs) {
-    const timer = window.setInterval(() => {
-      fetch('/api/v1/windows-updates', { cache: 'no-store' })
-        .then(response => {
-          if (!response.ok) throw new Error(`HTTP ${response.status}`);
-          return response.json();
-        })
-        .then(data => {
-          const windowsUpdates = data.windowsUpdates || [];
-          const entry = windowsUpdates.find(e => e.id === id);
-          const changed = entry && (entry.relativePath || '') !== previousRelativePath;
-          const timedOut = Date.now() - startedAtMs > windowsUpdateKbDownloadPollMaxMs;
-          if (!changed && !timedOut) {
-            if (entry && typeof entry.downloadBytesReceived === 'number') {
-              const button = document.querySelector(`[data-download-windows-update="${id}"]`);
-              if (button) {
-                button.textContent = formatDownloadProgressText(entry.downloadBytesReceived, entry.downloadTotalBytes);
-              }
-            }
-            return;
-          }
-          window.clearInterval(timer);
-          state.windowsUpdates = windowsUpdates;
-          renderWindowsUpdates();
-        })
-        .catch(() => {
-          // Transient poll failure - keep trying on the next tick rather
-          // than giving up on one dropped request; windowsUpdateKbDownloadPollMaxMs
-          // above still bounds how long this can go on for.
-        });
-    }, 3000);
-  }
-
-  function openWindowsUpdateForm(entryId, prefill) {
-    state.editingWindowsUpdateId = entryId || null;
-    const entry = entryId ? state.windowsUpdates.find(e => e.id === entryId) : null;
-    const targetMode = entry ? (entry.targetMode || 'static') : (prefill ? prefill.targetMode : 'static') || 'static';
-    byId('windowsUpdateName').value = entry ? entry.name : (prefill ? prefill.name : '') || '';
-    byId('windowsUpdateRelativePath').value = entry ? entry.relativePath : (prefill ? prefill.relativePath : '') || '';
-    byId('windowsUpdateArguments').value = entry ? entry.arguments : '';
-    byId('windowsUpdateTargets').value = entry ? entry.targets : '';
-    byId('windowsUpdateTargetMode').value = targetMode;
-    byId('windowsUpdateKbId').value = entry ? (entry.kbId || '') : (prefill ? prefill.kbId : '') || '';
-    byId('windowsUpdateExcludedComputers').value = entry ? (entry.excludedComputers || '') : '';
-    byId('windowsUpdateTargetsField').classList.toggle('hidden', targetMode !== 'static');
-    byId('windowsUpdateKbIdField').classList.toggle('hidden', targetMode !== 'missingKb');
-    byId('windowsUpdateExcludedComputersField').classList.toggle('hidden', targetMode !== 'missingKb');
-    byId('windowsUpdateRequiresReboot').checked = entry ? !!entry.requiresReboot : false;
-    byId('windowsUpdateEnabled').checked = entry ? !!entry.enabled : true;
-    byId('windowsUpdateMessage').className = 'pkg-message hidden';
-    byId('windowsUpdateForm').classList.remove('hidden');
-  }
-
-  function closeWindowsUpdateForm() {
-    state.editingWindowsUpdateId = null;
-    byId('windowsUpdateForm').classList.add('hidden');
-  }
-
-  function saveWindowsUpdate() {
-    const name = byId('windowsUpdateName').value.trim();
-    const relativePath = byId('windowsUpdateRelativePath').value.trim();
-    const argumentsValue = byId('windowsUpdateArguments').value.trim();
-    const targets = byId('windowsUpdateTargets').value.trim();
-    const targetMode = byId('windowsUpdateTargetMode').value;
-    const kbId = byId('windowsUpdateKbId').value.trim();
-    const excludedComputers = byId('windowsUpdateExcludedComputers').value.trim();
-    const requiresReboot = byId('windowsUpdateRequiresReboot').checked;
-    const enabled = byId('windowsUpdateEnabled').checked;
-    const editingId = state.editingWindowsUpdateId;
-    const url = editingId ? `/api/v1/windows-updates/${encodeURIComponent(editingId)}` : '/api/v1/windows-updates';
-    const method = editingId ? 'PUT' : 'POST';
-
-    fetch(url, {
-      method,
-      cache: 'no-store',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name, relativePath, arguments: argumentsValue, targets, targetMode, kbId, excludedComputers, requiresReboot, enabled })
-    })
-      .then(r => r.json().then(data => ({ ok: r.ok, data })))
-      .then(({ ok, data }) => {
-        if (!ok) throw new Error(data.error || 'Failed to save.');
-        closeWindowsUpdateForm();
-        loadWindowsUpdates();
-      })
-      .catch(error => {
-        const messageEl = byId('windowsUpdateMessage');
-        messageEl.textContent = error.message;
-        messageEl.className = 'pkg-message error';
-      });
-  }
-
-  function removeWindowsUpdate(entryId) {
-    const entry = state.windowsUpdates.find(e => e.id === entryId);
-    const confirmed = window.confirm(`Delete Windows update entry "${entry ? entry.name : 'this item'}"?`);
-    if (!confirmed) return;
-
-    fetch(`/api/v1/windows-updates/${encodeURIComponent(entryId)}`, { method: 'DELETE', cache: 'no-store' })
-      .then(response => {
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        loadWindowsUpdates();
-      })
-      .catch(error => {
-        window.alert(`Failed to delete Windows update entry: ${error.message}`);
-      });
-  }
-
-  function loadWindowsUpdateAutoCreateSetting() {
-    fetch('/api/v1/server/settings', { cache: 'no-store' })
-      .then(response => {
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        return response.json();
-      })
-      .then(data => {
-        byId('windowsUpdateAutoCreateEnabled').checked = !!data.autoCreateWindowsUpdateCatalogEntries;
-        byId('windowsUpdateAutoCreateCriticalOnlyEnabled').checked = !!data.autoCreateOnlyCriticalKbs;
-      })
-      .catch(() => {});
-  }
-
-  function saveWindowsUpdateAutoCreateSetting() {
-    const messageElement = byId('windowsUpdateAutoCreateMessage');
-    const enabled = byId('windowsUpdateAutoCreateEnabled').checked;
-    const criticalOnly = byId('windowsUpdateAutoCreateCriticalOnlyEnabled').checked;
-    byId('windowsUpdateAutoCreateSaveButton').disabled = true;
-    fetch('/api/v1/server/settings', {
-      method: 'POST',
-      cache: 'no-store',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ autoCreateWindowsUpdateCatalogEntries: enabled, autoCreateOnlyCriticalKbs: criticalOnly })
-    })
-      .then(response => {
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        showSavedMessage(messageElement, 'Saved.', false);
-      })
-      .catch(error => {
-        showSavedMessage(messageElement, `Failed to save: ${error.message}`, true);
-      })
-      .finally(() => {
-        byId('windowsUpdateAutoCreateSaveButton').disabled = false;
-      });
-  }
-
-  function loadWindowsUpdateDiscovered() {
-    fetch('/api/v1/software-repository/scan-status', { cache: 'no-store' })
-      .then(response => {
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        return response.json();
-      })
-      .then(data => {
-        const tbody = byId('windowsUpdateDiscoveredBody');
-        const candidates = data.windowsUpdateCandidates || [];
-        tbody.innerHTML = candidates.map(candidate => {
-          const kbText = candidate.hasConflict
-            ? `<span class="usb-badge" title="Another discovered file also resolves to this same KB - resolve manually, neither will auto-create">CONFLICT: ${escapeHtml(candidate.detectedKbId)}</span>`
-            : (candidate.detectedKbId ? escapeHtml(candidate.detectedKbId) : '&mdash;');
-          return `
-          <tr>
-            <td class="mono">${escapeHtml(candidate.relativePath)}</td>
-            <td>${kbText}</td>
-            <td><button data-promote-windows-update="${escapeHtml(candidate.relativePath)}" data-promote-kb-id="${escapeHtml(candidate.detectedKbId || '')}" class="export-button" type="button">Add to catalog</button></td>
-          </tr>
-        `;
-        }).join('') || '<tr><td colspan="3" class="empty">No new files discovered.</td></tr>';
-
-        tbody.querySelectorAll('[data-promote-windows-update]').forEach(button => {
-          button.addEventListener('click', () => promoteWindowsUpdateCandidate(button.dataset.promoteWindowsUpdate, button.dataset.promoteKbId));
-        });
-
-        const messageElement = byId('windowsUpdateDiscoveredMessage');
-        if (!data.success) {
-          messageElement.className = 'pkg-message error';
-          const lastGood = data.lastSuccessfulScanAt ? ` (showing results from the last successful scan: ${formatDateTime(data.lastSuccessfulScanAt)})` : '';
-          messageElement.textContent = `Last scan attempt failed: ${data.errorMessage || 'unknown error'}${lastGood}`;
-          messageElement.classList.remove('hidden');
-        } else {
-          messageElement.classList.add('hidden');
-        }
-      })
-      .catch(() => {});
-  }
-
-  function promoteWindowsUpdateCandidate(relativePath, detectedKbId) {
-    openWindowsUpdateForm(null, detectedKbId ? { targetMode: 'missingKb', kbId: detectedKbId } : null);
-    byId('windowsUpdateRelativePath').value = relativePath;
-    const extension = relativePath.split('.').pop().toLowerCase();
-    const defaultArguments = extension === 'msi' ? '/qn /norestart' : extension === 'msu' ? '/quiet /norestart' : extension === 'exe' ? '/S' : '';
-    byId('windowsUpdateArguments').value = defaultArguments;
-  }
-
-  function refreshWindowsUpdateScan() {
-    byId('windowsUpdateScanButton').disabled = true;
-    fetch('/api/v1/software-repository/scan', { method: 'POST', cache: 'no-store' })
-      .then(response => {
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        loadWindowsUpdates();
-        return loadWindowsUpdateDiscovered();
-      })
-      .catch(error => window.alert(`Failed to start scan: ${error.message}`))
-      .finally(() => { byId('windowsUpdateScanButton').disabled = false; });
-  }
-
-  function loadThirdPartySoftware() {
-    fetch('/api/v1/third-party-software', { cache: 'no-store' })
-      .then(response => {
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        return response.json();
-      })
-      .then(data => {
-        state.thirdPartySoftware = data.thirdPartySoftware || [];
-        renderThirdPartySoftware();
-      })
-      .catch(error => {
-        byId('thirdPartySoftwareBody').innerHTML = `<tr><td colspan="6" class="empty">Third-party software entries are not available: ${escapeHtml(error.message)}</td></tr>`;
-      });
-  }
-
-  function renderThirdPartySoftware() {
-    const tbody = byId('thirdPartySoftwareBody');
-    tbody.innerHTML = state.thirdPartySoftware.map(entry => `
-      <tr>
-        <td>${escapeHtml(entry.name)}</td>
-        <td class="mono">${escapeHtml(entry.relativePath)}</td>
-        <td class="mono">${escapeHtml(entry.targets)}</td>
-        <td>${entry.enabled ? 'Yes' : 'No'}</td>
-        <td><button data-edit-third-party-software="${escapeHtml(entry.id)}" class="export-button" type="button">Edit</button></td>
-        <td><button data-delete-third-party-software="${escapeHtml(entry.id)}" class="export-button" type="button">Delete</button></td>
-      </tr>
-    `).join('') || '<tr><td colspan="6" class="empty">No third-party software configured.</td></tr>';
-
-    tbody.querySelectorAll('[data-edit-third-party-software]').forEach(button => {
-      button.addEventListener('click', () => openThirdPartySoftwareForm(button.dataset.editThirdPartySoftware));
-    });
-    tbody.querySelectorAll('[data-delete-third-party-software]').forEach(button => {
-      button.addEventListener('click', () => removeThirdPartySoftware(button.dataset.deleteThirdPartySoftware));
-    });
-  }
-
-  function openThirdPartySoftwareForm(entryId) {
-    state.editingThirdPartySoftwareId = entryId || null;
-    const entry = entryId ? state.thirdPartySoftware.find(e => e.id === entryId) : null;
-    byId('thirdPartySoftwareName').value = entry ? entry.name : '';
-    byId('thirdPartySoftwareRelativePath').value = entry ? entry.relativePath : '';
-    byId('thirdPartySoftwareArguments').value = entry ? entry.arguments : '';
-    byId('thirdPartySoftwareTargets').value = entry ? entry.targets : '';
-    byId('thirdPartySoftwareRequiresReboot').checked = entry ? !!entry.requiresReboot : false;
-    byId('thirdPartySoftwareEnabled').checked = entry ? !!entry.enabled : true;
-    byId('thirdPartySoftwareMessage').className = 'pkg-message hidden';
-    byId('thirdPartySoftwareForm').classList.remove('hidden');
-  }
-
-  function closeThirdPartySoftwareForm() {
-    state.editingThirdPartySoftwareId = null;
-    byId('thirdPartySoftwareForm').classList.add('hidden');
-  }
-
-  function saveThirdPartySoftware() {
-    const name = byId('thirdPartySoftwareName').value.trim();
-    const relativePath = byId('thirdPartySoftwareRelativePath').value.trim();
-    const argumentsValue = byId('thirdPartySoftwareArguments').value.trim();
-    const targets = byId('thirdPartySoftwareTargets').value.trim();
-    const requiresReboot = byId('thirdPartySoftwareRequiresReboot').checked;
-    const enabled = byId('thirdPartySoftwareEnabled').checked;
-    const editingId = state.editingThirdPartySoftwareId;
-    const url = editingId ? `/api/v1/third-party-software/${encodeURIComponent(editingId)}` : '/api/v1/third-party-software';
-    const method = editingId ? 'PUT' : 'POST';
-
-    fetch(url, {
-      method,
-      cache: 'no-store',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name, relativePath, arguments: argumentsValue, targets, requiresReboot, enabled })
-    })
-      .then(r => r.json().then(data => ({ ok: r.ok, data })))
-      .then(({ ok, data }) => {
-        if (!ok) throw new Error(data.error || 'Failed to save.');
-        closeThirdPartySoftwareForm();
-        loadThirdPartySoftware();
-      })
-      .catch(error => {
-        const messageEl = byId('thirdPartySoftwareMessage');
-        messageEl.textContent = error.message;
-        messageEl.className = 'pkg-message error';
-      });
-  }
-
-  function removeThirdPartySoftware(entryId) {
-    const entry = state.thirdPartySoftware.find(e => e.id === entryId);
-    const confirmed = window.confirm(`Delete third-party software entry "${entry ? entry.name : 'this item'}"?`);
-    if (!confirmed) return;
-
-    fetch(`/api/v1/third-party-software/${encodeURIComponent(entryId)}`, { method: 'DELETE', cache: 'no-store' })
-      .then(response => {
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        loadThirdPartySoftware();
-      })
-      .catch(error => {
-        window.alert(`Failed to delete third-party software entry: ${error.message}`);
-      });
-  }
-
-  function loadThirdPartySoftwareDiscovered() {
-    fetch('/api/v1/software-repository/scan-status', { cache: 'no-store' })
-      .then(response => {
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        return response.json();
-      })
-      .then(data => {
-        const tbody = byId('thirdPartySoftwareDiscoveredBody');
-        const candidates = data.thirdPartySoftwareCandidates || [];
-        tbody.innerHTML = candidates.map(path => `
-          <tr>
-            <td class="mono">${escapeHtml(path)}</td>
-            <td><button data-promote-third-party-software="${escapeHtml(path)}" class="export-button" type="button">Add to catalog</button></td>
-          </tr>
-        `).join('') || '<tr><td colspan="2" class="empty">No new files discovered.</td></tr>';
-
-        tbody.querySelectorAll('[data-promote-third-party-software]').forEach(button => {
-          button.addEventListener('click', () => promoteThirdPartySoftwareCandidate(button.dataset.promoteThirdPartySoftware));
-        });
-
-        const messageElement = byId('thirdPartySoftwareDiscoveredMessage');
-        if (!data.success) {
-          messageElement.className = 'pkg-message error';
-          const lastGood = data.lastSuccessfulScanAt ? ` (showing results from the last successful scan: ${formatDateTime(data.lastSuccessfulScanAt)})` : '';
-          messageElement.textContent = `Last scan attempt failed: ${data.errorMessage || 'unknown error'}${lastGood}`;
-          messageElement.classList.remove('hidden');
-        } else {
-          messageElement.classList.add('hidden');
-        }
-      })
-      .catch(() => {});
-  }
 
   // Merges a "running" record with its later "success"/"failed" record into
   // one displayed row when they share an attemptId - the server storage
@@ -5112,110 +2907,6 @@
   // purely a render-time view. A record with no attemptId (a legacy
   // pre-feature entry, or a not-yet-updated client) never merges - it
   // renders standalone exactly as it always has.
-  function mergeSoftwareJobAttempts(attempts) {
-    const byAttemptId = new Map();
-    const standalone = [];
-    attempts.forEach(a => {
-      if (!a.attemptId) {
-        standalone.push(a);
-        return;
-      }
-      const existing = byAttemptId.get(a.attemptId);
-      if (!existing) {
-        byAttemptId.set(a.attemptId, a);
-        return;
-      }
-      // Whichever of the pair is NOT "running" is the more complete record -
-      // keep it, but carry the running record's own timestamp forward as
-      // "startedAt" so the merged row can still show when the job actually
-      // started, not just when it finished.
-      const runningOne = existing.status === 'running' ? existing : a;
-      const finalOne = existing.status === 'running' ? a : existing;
-      byAttemptId.set(a.attemptId, Object.assign({}, finalOne, { startedAt: runningOne.timestampUtc }));
-    });
-    return standalone.concat(Array.from(byAttemptId.values()));
-  }
-
-  function softwareJobHistoryResultText(a) {
-    if (a.status === 'running') return 'Running' + (a.timestampUtc ? ` (since ${escapeHtml(a.timestampUtc)})` : '');
-    return a.success ? 'Success' : 'Failed';
-  }
-
-  function loadSoftwareJobHistory() {
-    fetch('/api/v1/software-repository/attempt-history', { cache: 'no-store' })
-      .then(response => {
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        return response.json();
-      })
-      .then(data => {
-        const attempts = data.attempts || [];
-        const merged = mergeSoftwareJobAttempts(attempts);
-        const sorted = merged.slice().sort((x, y) => String(y.timestampUtc).localeCompare(String(x.timestampUtc)));
-        byId('softwareJobHistoryBody').innerHTML = sorted.map((a, index) => {
-          const rowKey = a.attemptId || `standalone-${index}`;
-          const hasEventLog = Array.isArray(a.eventLogEntries) && a.eventLogEntries.length > 0;
-          const detailsHidden = state.expandedDetails.has('software-job:' + rowKey) ? '' : 'hidden';
-          const toggleCell = hasEventLog ? `<button class="link-button" type="button" data-software-job-toggle="${escapeHtml(rowKey)}">Details</button>` : '';
-          const detailRow = hasEventLog ? `
-          <tr class="details-row ${detailsHidden}" data-software-job-details="${escapeHtml(rowKey)}">
-            <td colspan="8">
-              <div class="details">
-                ${a.eventLogEntries.map(e => `<div>${escapeHtml(e.source)} #${escapeHtml(String(e.eventId))} (${escapeHtml(e.timeCreatedUtc)}): ${escapeHtml(e.message)}</div>`).join('')}
-              </div>
-            </td>
-          </tr>` : '';
-          const timeText = a.startedAt ? `${escapeHtml(a.timestampUtc)} (started ${escapeHtml(a.startedAt)})` : escapeHtml(a.timestampUtc);
-          return `
-          <tr>
-            <td>${timeText}</td>
-            <td>${escapeHtml(a.computerName)}</td>
-            <td>${escapeHtml(a.catalogType)}</td>
-            <td>${escapeHtml(a.entryName || a.entryId)}</td>
-            <td>${softwareJobHistoryResultText(a)}</td>
-            <td>${a.status === 'running' ? '' : escapeHtml(String(a.exitCode))}</td>
-            <td>${escapeHtmlOrEmpty(a.errorMessage)}${a.exitCodeMeaning ? ` <span class="exit-code-meaning-note" title="${escapeHtml(a.exitCodeMeaning)}">ℹ</span>` : ''}${a.diagnosticHint ? ` <span class="stuck-lock-badge" title="${escapeHtml(a.diagnosticHint)}">⚠ possible stuck lock</span>` : ''}</td>
-            <td>${toggleCell}</td>
-          </tr>${detailRow}`;
-        }).join('') || '<tr><td colspan="8" class="empty">No attempts recorded yet.</td></tr>';
-      })
-      .catch(() => {});
-  }
-
-  function clearSoftwareJobHistory() {
-    if (!window.confirm('Clear the entire Software job attempt log? This cannot be undone.')) return;
-    byId('softwareJobHistoryClearButton').disabled = true;
-    fetch('/api/v1/software-repository/attempt-history', { method: 'DELETE', cache: 'no-store' })
-      .then(response => response.json().then(data => ({ ok: response.ok, data })))
-      .then(({ ok, data }) => {
-        if (!ok) throw new Error(data.error || 'Clear failed');
-        loadSoftwareJobHistory();
-      })
-      .catch(error => {
-        window.alert(`Clear failed: ${error.message}`);
-      })
-      .finally(() => {
-        byId('softwareJobHistoryClearButton').disabled = false;
-      });
-  }
-
-  function promoteThirdPartySoftwareCandidate(relativePath) {
-    openThirdPartySoftwareForm(null);
-    byId('thirdPartySoftwareRelativePath').value = relativePath;
-    const extension = relativePath.split('.').pop().toLowerCase();
-    const defaultArguments = extension === 'msi' ? '/qn /norestart' : extension === 'exe' ? '/S' : '';
-    byId('thirdPartySoftwareArguments').value = defaultArguments;
-  }
-
-  function refreshThirdPartySoftwareScan() {
-    byId('thirdPartySoftwareScanButton').disabled = true;
-    fetch('/api/v1/software-repository/scan', { method: 'POST', cache: 'no-store' })
-      .then(response => {
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        return loadThirdPartySoftwareDiscovered();
-      })
-      .catch(error => window.alert(`Failed to start scan: ${error.message}`))
-      .finally(() => { byId('thirdPartySoftwareScanButton').disabled = false; });
-  }
 
   function getSoftwareGroups(clients) {
     const groups = new Map();
@@ -5246,73 +2937,18 @@
     });
   }
 
-  // Mirrors getSoftwareGroups (Windows) - groups by name+version only.
-  // Linux ServiceInfo (linux-client/collect/services.go) has no publisher
-  // field, unlike Windows software entries.
-  function getLinuxServicesGroups(clients) {
-    const groups = new Map();
-    clients.forEach(client => {
-      (client.services || []).forEach(item => {
-        if (!item.name) return;
-        const key = [item.name, item.version || ''].join('\u001f').toLowerCase();
-        if (!groups.has(key)) {
-          groups.set(key, { name: item.name, version: item.version || '', clients: [], clientKeys: new Set() });
-        }
-        const group = groups.get(key);
-        const clientKey = String(client.hostname || '').toLowerCase();
-        if (!group.clientKeys.has(clientKey)) {
-          group.clientKeys.add(clientKey);
-          // Only hostname + this client's own active status for THIS
-          // service are kept (not the whole client object) - per the
-          // client's latest report, per L33.
-          group.clients.push({ hostname: client.hostname, active: item.active !== false });
-        }
-      });
-    });
-
-    return Array.from(groups.values()).sort((a, b) => {
-      const nameCompare = a.name.localeCompare(b.name);
-      return nameCompare || a.version.localeCompare(b.version);
-    });
-  }
-
-  // Display name for a client from either platform: Windows clients report
-  // computerName, Linux clients report hostname. Used everywhere merged
-  // cross-platform code needs a computer's name.
   function clientDisplayName(client) {
     return client.computerName || client.hostname || 'Unknown';
   }
 
-  // Which platform a client came from. Reads client.platform, a field this
-  // dashboard stamps itself at load time (see stampClientPlatform below,
-  // called at every state.clients/state.linuxClients assignment) - never
-  // inferred from the client's own report body. Both Windows and Linux
-  // reports round-trip through an untyped dictionary server-side (see
-  // ReceiveInventory/ReceiveLinuxInventory in WindowsInventoryLiteServer.cs)
-  // with optional field validation, so a self-reported computerName is not a
-  // safe platform discriminator: this label decides which REST endpoint a
-  // row's Delete button and Description editor target
-  // (renderClientsTable), so inferring it from attacker-controllable data
-  // would let a spoofed Linux report's computerName field redirect an
-  // admin's Delete click at an unrelated Windows client's record.
-  function clientPlatformLabel(client) {
-    return client.platform === 'linux' ? 'Linux' : 'Windows';
-  }
+  function clientPlatformLabel() { return 'Windows'; }
 
-  // Stamps every client in a freshly-fetched array with which endpoint it
-  // came from, overwriting any same-named key the report body itself might
-  // already carry (see clientPlatformLabel's comment for why that matters).
-  // Called at every state.clients/state.linuxClients assignment site so
-  // clientPlatformLabel never has to guess from client-reported fields.
   function stampClientPlatform(clients, platform) {
     return (Array.isArray(clients) ? clients : [])
       .filter(client => client && typeof client === 'object' && !Array.isArray(client))
       .map(client => Object.assign(normalizeClientReport(client), { platform }));
   }
 
-  // Per-client dedupe key inside a hardware group. Platform-prefixed so a
-  // Windows machine and a Linux machine that happen to share a name still
-  // count as two distinct computers in a merged group.
   function clientGroupKey(client) {
     return clientPlatformLabel(client) + ':' + String(clientDisplayName(client)).toLowerCase();
   }
@@ -5320,35 +2956,15 @@
   // Every client from both platforms in one array. The merged Hardware view
   // and the combined Dashboard tiles/charts read this instead of
   // state.clients.
-  function getAllClients() {
-    return state.clients.concat(state.linuxClients);
-  }
+  function getAllClients() { return state.clients; }
 
   // Backs the .os-filter segmented-pill component: 'all' is a no-op
   // passthrough, otherwise keeps only clients matching that platform.
   // Consumers filter *before* any cross-platform grouping (e.g.
   // getCpuGroups) so a group with zero remaining members after the filter
   // never appears, with no changes needed inside the grouping functions.
-  function filterClientsByOs(clients, filter) {
-    if (filter === 'all') return clients;
-    const wantWindows = filter === 'windows';
-    return clients.filter(c => (clientPlatformLabel(c) === 'Windows') === wantWindows);
-  }
+  function filterClientsByOs(clients) { return clients; }
 
-  // Cross-platform CPU grouping. Windows reports the model as cpu.name,
-  // Linux as cpu.model - the same underlying concept, so both feed one key.
-  // The key is name+cores only: Windows' cpu.clockMhz has no Linux
-  // counterpart, so keying on it would split otherwise-identical
-  // configurations, and it could not honestly be a group-level column
-  // either (a merged group's members would disagree). Clock is rendered
-  // per-computer in the expanded row instead.
-  // Grouped by model name only - core count is dropped from the key.
-  // Virtualized fleets routinely allocate different vCPU counts to VMs
-  // sharing the same underlying physical/model CPU, so keying on cores
-  // fragmented "the same processor" into multiple rows. Core count is
-  // shown per-computer in the expanded row instead (see hardwareComputerItem
-  // call sites), matching the clockMhz/moduleCount treatment already used
-  // here for the other platform/instance-specific hardware fields.
   function getCpuGroups(clients) {
     const groups = new Map();
     clients.forEach(client => {
@@ -5399,11 +3015,6 @@
     });
   }
 
-  // Cross-platform RAM grouping, keyed on total size only. Windows'
-  // per-module breakdown (ramModules) has no Linux counterpart, so keeping
-  // module count in the key would prevent any cross-platform merge at all.
-  // Module count is rendered per-computer in the expanded row instead, and
-  // the group-level "Modules" column is gone.
   function getRamGroups(clients) {
     const groups = new Map();
     clients.forEach(client => {
@@ -5473,11 +3084,6 @@
       .filter(item => item.count > 0);
   }
 
-  // One bar per distinct OS release across both platforms: Windows reports
-  // it as os.caption, Linux as os.prettyName (collect.OSInfo). Same
-  // [{label, count}] shape as getTopCpuModels/getRamBuckets so it can go
-  // straight into renderBarChart. Grouped case-insensitively but displayed
-  // with the first-seen casing.
   function getOsVersionBreakdown(clients, limit) {
     const counts = new Map();
     clients.forEach(client => {
@@ -5493,52 +3099,6 @@
       .slice(0, limit);
   }
 
-  // Both helpers below are Windows-only: wsusMissingUpdates only ever gets
-  // written by a Windows client's own WSUS offline scan (WsusScanner.cs on
-  // the client, ReceiveWsusScanResults on the server) - Linux reports never
-  // carry the field. /api/v1/clients already returns it unredacted on every
-  // client object (unlike license keys), so this needs no new endpoint.
-
-  // One bar per client with at least one missing update, not bucketed/
-  // "Other"-summarized like getTopCpuModels - a named machine, not a
-  // category, so lumping the tail into "Other" would just hide which
-  // specific clients those are without saving much chart space.
-  function getTopClientsByMissingUpdates(clients, limit) {
-    return clients
-      .filter(client => clientPlatformLabel(client) === 'Windows')
-      .map(client => ({ label: clientDisplayName(client), count: (client.wsusMissingUpdates || []).length }))
-      .filter(item => item.count > 0)
-      .sort((a, b) => b.count - a.count)
-      .slice(0, limit);
-  }
-
-  // Counts DISTINCT missing KBs per severity bucket fleet-wide (a KB missing
-  // on 10 machines counts once), matching how Operations > Software Catalog
-  // > Windows updates > Missing updates already presents one row per KB -
-  // not a count of every (client, KB) pair, which would just be dominated
-  // by whichever single KB happens to be missing on the most machines.
-  // Canonical MSRC order, not alphabetical or by count, so Critical is
-  // always the first/top bar regardless of which severity currently has
-  // the most KBs. Empty/unrecognized severity (a KB WUA didn't classify)
-  // still counts, as "Unspecified", rather than silently vanishing from
-  // the total.
-  function getMissingUpdatesBySeverity(clients) {
-    const order = ['Critical', 'Important', 'Moderate', 'Low', 'Unspecified'];
-    const seenKbIds = new Set();
-    const counts = new Map(order.map(label => [label, 0]));
-    clients
-      .filter(client => clientPlatformLabel(client) === 'Windows')
-      .forEach(client => {
-        (client.wsusMissingUpdates || []).forEach(update => {
-          const kbId = (update.kbId || '').toLowerCase();
-          if (!kbId || seenKbIds.has(kbId)) return;
-          seenKbIds.add(kbId);
-          const label = order.includes(update.msrcSeverity) ? update.msrcSeverity : 'Unspecified';
-          counts.set(label, counts.get(label) + 1);
-        });
-      });
-    return order.map(label => ({ label, count: counts.get(label) })).filter(item => item.count > 0);
-  }
 
   function renderBarChart(containerId, items) {
     const container = byId(containerId);
@@ -5569,55 +3129,24 @@
     return haystack.indexOf(query.toLowerCase()) !== -1;
   }
 
-  function linuxServicesMatches(group, query) {
-    if (!query) return true;
-    const computers = group.clients.map(client => client.hostname).join(' ');
-    const haystack = [group.name, group.version, computers].join(' ').toLowerCase();
-    return haystack.indexOf(query.toLowerCase()) !== -1;
-  }
-
   function renderDashboardTiles() {
     const clients = state.clients;
-    const allClients = getAllClients();
-    byId('dashClientCount').textContent = allClients.length;
-    // Windows-only by design, not an oversight: neither Windows activation
-    // nor Office activation has any Linux equivalent, so these two tiles
-    // stay state.clients-only while Clients/Stale go fleet-wide.
-    const windowsActivatedCount = clients.filter(client => client.activation && client.activation.windows && client.activation.windows.activated).length;
-    const officeActivatedCount = clients.filter(client => client.activation && client.activation.office && client.activation.office.activated).length;
-    byId('dashWindowsActivated').textContent = windowsActivatedCount;
-    byId('dashOfficeActivated').textContent = officeActivatedCount;
-    // Green only at 100% of the same Windows-only denominator the counts
-    // above use - and only when there's at least one Windows client to be
-    // activated, so an empty fleet doesn't render as a false "fully
-    // activated" success state.
-    byId('dashWindowsActivatedTile').classList.toggle('tile-success', clients.length > 0 && windowsActivatedCount === clients.length);
-    byId('dashOfficeActivatedTile').classList.toggle('tile-success', clients.length > 0 && officeActivatedCount === clients.length);
-    // isStale needs no platform handling - it reads collectedAt ||
-    // sourceUpdatedAt, both of which Linux client reports also carry.
-    const dashStaleCount = allClients.filter(isStale).length;
-    byId('dashStaleCount').textContent = dashStaleCount;
-    byId('dashStaleLabel').textContent = `Stale >${state.staleHours}h`;
-    byId('dashStaleTile').classList.toggle('tile-alert', dashStaleCount > 0);
-    // wuServiceUnavailable is a Windows-only field (same one the Clients
-    // table's "WU SERVICE UNAVAILABLE" badge reads), but fleet-wide over
-    // allClients matches the Stale tile's own convention - Linux clients
-    // never carry the field so they can't inflate the count.
-    const dashWuDisabledCount = allClients.filter(client => client.wuServiceUnavailable).length;
-    byId('dashWuDisabledCount').textContent = dashWuDisabledCount;
-    byId('dashWuDisabledTile').classList.toggle('tile-alert', dashWuDisabledCount > 0);
+    byId('dashClientCount').textContent = clients.length;
+    const windows = clients.filter(c => c.activation && c.activation.windows && c.activation.windows.activated).length;
+    const office = clients.filter(c => c.activation && c.activation.office && c.activation.office.activated).length;
+    byId('dashWindowsActivated').textContent = windows; byId('dashOfficeActivated').textContent = office;
+    byId('dashWindowsActivatedTile').classList.toggle('tile-success', clients.length > 0 && windows === clients.length);
+    byId('dashOfficeActivatedTile').classList.toggle('tile-success', clients.length > 0 && office === clients.length);
+    const stale = clients.filter(isStale).length;
+    byId('dashStaleCount').textContent = stale; byId('dashStaleLabel').textContent = `Stale >${state.staleHours}h`;
+    byId('dashStaleTile').classList.toggle('tile-alert', stale > 0);
     byId('dashLicenseCount').textContent = state.licenses.length;
     byId('dashUsbTile').classList.toggle('hidden', !state.showUsbStorageIndicator);
-    byId('dashUsbCount').textContent = allClients.filter(client => client.hasUsbStorage).length;
-    renderBarChart('dashOsChart', getOsVersionBreakdown(allClients, 5));
-    renderBarChart('dashCpuChart', getTopCpuModels(allClients, 4));
-    renderBarChart('dashRamChart', getRamBuckets(allClients));
-    renderBarChart('dashStorageChart', getStorageTypeBreakdown(allClients));
-    byId('dashCriticalKbClientCount').textContent = allClients.filter(client =>
-      clientPlatformLabel(client) === 'Windows' && (client.wsusMissingUpdates || []).some(update => update.msrcSeverity === 'Critical')
-    ).length;
-    renderBarChart('dashTopMissingUpdatesChart', getTopClientsByMissingUpdates(allClients, 4));
-    renderBarChart('dashMissingUpdatesSeverityChart', getMissingUpdatesBySeverity(allClients));
+    byId('dashUsbCount').textContent = clients.filter(c => c.hasUsbStorage).length;
+    renderBarChart('dashOsChart', getOsVersionBreakdown(clients, 5));
+    renderBarChart('dashCpuChart', getTopCpuModels(clients, 4));
+    renderBarChart('dashRamChart', getRamBuckets(clients));
+    renderBarChart('dashStorageChart', getStorageTypeBreakdown(clients));
   }
 
   // Each module renders as its own grid cell (2 columns) instead of one
@@ -5637,33 +3166,13 @@
     return `<span class="ram-modules-grid">${items.join('')}</span>`;
   }
 
-  // The single cross-platform Clients table, replacing the former
-  // renderTable (Windows) / renderLinuxClientsTable (Linux) pair. Callers
-  // pass the merged, OS-filtered list (see renderFilteredClientsTable) and
-  // each row branches on its own client's platform for the cells whose
-  // shape genuinely differs: which expand/delete data-* attribute the row
-  // carries, whether a domain is shown, the OS sub-line, Office,
-  // Activation, the installed-software vs running-services count, which
-  // Description formatter applies, and which nested table the expanded row
-  // shows. Every per-platform data attribute each old table emitted is
-  // emitted here unchanged, so the existing delegated click handlers for
-  // [data-client]/[data-linux-client]/[data-delete-client]/
-  // [data-delete-linux-client] keep working with no changes at all.
   function renderClientsTable(clients) {
     const activeElement = document.activeElement;
     const editingClientId = activeElement && activeElement.matches('.description-edit-input') ? activeElement.dataset.descriptionClient : null;
-    // Both platforms' Description inputs can now be in the same table, and
-    // safeId() of a Windows computerName equal to a Linux hostname yields
-    // the same id - so the platform is part of the restore lookup below,
-    // not just the id.
-    const editingIsLinux = editingClientId ? activeElement.dataset.platform === 'linux' : false;
+
     const editingValue = editingClientId ? activeElement.value : null;
     const editingSelectionStart = editingClientId ? activeElement.selectionStart : null;
 
-    // Also called by render(), but this table is now re-rendered outside
-    // the render() pipeline too (loadLinuxClients' poll path, the pager,
-    // the OS filter) - same reason the retired renderLinuxClientsTable
-    // called it.
     renderSortHeaders();
     byId('descriptionColumnHeader').textContent = state.adDescriptionSyncEnabled ? 'AD Description' : 'Description';
 
@@ -5675,99 +3184,53 @@
 
     const rows = pageItems.map(client => {
       try {
-      const isWindows = clientPlatformLabel(client) === 'Windows';
-      // Real identifier (not safeId()'s DOM-safe hash just below) - the
-      // same raw value data-install-windows-updates-now/
-      // data-install-third-party-software-now/data-delete-client already
-      // key on, and what POST /api/v1/clients/install-windows-updates-now
-      // and /api/v1/clients/install-third-party-software-now both expect as
-      // their computerName query parameter.
-      const rowKey = isWindows ? client.computerName : client.hostname;
+
+      const rowKey = client.computerName;
       const clientId = safeId(rowKey || '');
-      // Windows-only, same gating as the per-row "Install Windows updates
-      // now"/"Install third-party software now" buttons inside nestedTable
-      // below: the bulk actions this checkbox feeds into POST those same two
-      // endpoints, which only have a real effect through the Windows-facing
-      // ReceiveInventory/SendWindowsUpdateJobs/SendThirdPartySoftwareJobs
-      // handlers - ReceiveLinuxInventory never reads
-      // forceImmediateWindowsUpdateCheck/forceImmediateThirdPartySoftwareCheck
-      // at all. A Linux row gets an empty cell instead of a non-functional
-      // checkbox that would silently "succeed" and leave the flag stuck
-      // server-side forever.
-      const checkboxCell = isWindows
-        ? `<td><input type="checkbox" class="client-select-checkbox" data-client-select="${escapeHtml(rowKey)}"${state.selectedClients.has(rowKey) ? ' checked' : ''}></td>`
-        : '<td></td>';
+
       const stale = isStale(client);
       const awaitingReport = !!client.lastInstalledAtUtc;
       const staleClass = stale ? ' stale' : '';
       const staleBadge = awaitingReport
         ? ` <span class="usb-badge" title="Pushed at ${escapeHtml(formatDateTime(client.lastInstalledAtUtc))}, waiting for this client to report in">AWAITING REPORT</span>`
         : (stale ? ' <span class="usb-badge">STALE</span>' : '');
-      // hasUsbStorage / isStale / lastInstalledAtUtc are all platform-
-      // agnostic (the Dashboard's USB and Stale tiles already read them off
-      // getAllClients()), so these two badges need no platform branch.
       const usbBadge = (state.showUsbStorageIndicator && client.hasUsbStorage) ? ' <span class="usb-badge">USB</span>' : '';
       const tokenBadge = client.tokenIssue
         ? ` <span class="usb-badge" title="A recent request from this client's last known address ${client.tokenIssue === 'missing' ? 'had no ingestion token' : 'had a wrong ingestion token'}">${client.tokenIssue === 'missing' ? 'TOKEN MISSING' : 'TOKEN MISMATCH'}</span>`
         : '';
-      const wuBadge = client.wuServiceUnavailable
-        ? ' <span class="usb-badge" title="The Windows Update service (wuauserv) was not running the last time this client tried to scan for missing updates">WU SERVICE UNAVAILABLE</span>'
-        : '';
-      // Every status indicator for this row lives in one dedicated column
-      // (usbBadge/staleBadge used to sit in the Computer cell, tokenBadge/
-      // wuBadge in the Client cell) - consolidated per a direct user ask,
-      // so an admin has one predictable place to scan regardless of which
-      // underlying field a given indicator is about. A row can show several
-      // at once (e.g. both a token issue and WU unavailable), so this is a
-      // wrapped list, not a single value - .usb-badge's own white-space:
-      // nowrap keeps each individual badge from breaking mid-text while the
-      // cell itself wraps between badges.
-      const statusBadges = `${usbBadge}${staleBadge}${tokenBadge}${wuBadge}`;
-      // Windows only, and only when actually reported - piping an absent
-      // domain through escapeHtml would print the literal word "Unknown"
-      // under every Linux row (same reasoning as hardwareComputerItem).
+
+      const statusBadges = `${usbBadge}${staleBadge}${tokenBadge}`;
       const domainHtml = client.domain ? `<small>${escapeHtml(client.domain)}</small>` : '';
       const ipAddressesHtml = formatIpAddressesHtml(client);
-      const expandAttr = isWindows ? `data-client="${clientId}"` : `data-linux-client="${clientId}"`;
+      const expandAttr = `data-client="${clientId}"`;
 
       const os = client.os || {};
-      const osCell = isWindows
-        ? `${escapeHtml(os.caption)}<small class="mono">${escapeHtml(os.version)} build ${escapeHtml(os.buildNumber)}</small>`
-        : escapeHtml(os.prettyName);
+      const osCell = `${escapeHtml(os.caption)}<small class="mono">${escapeHtml(os.version)} build ${escapeHtml(os.buildNumber)}</small>`;
 
       const office = client.office || {};
       const activation = client.activation || {};
       const windowsActivation = activation.windows || {};
       const officeActivation = activation.office || {};
-      // Office licensing and Windows/Office activation have no Linux
-      // counterpart at all. An em dash marks "not applicable on this
-      // platform" - the same placeholder renderCertificateHistory already
-      // uses for a cell that cannot exist.
-      const officeCell = isWindows ? `${escapeHtml(office.name)}<small>${escapeHtml(office.version)}</small>` : '—';
-      const activationCell = isWindows
-        ? `${activationBadge(windowsActivation.activated, 'Windows')} ${activationBadge(officeActivation.activated, 'Office')}`
-        : '—';
+      const officeCell = `${escapeHtml(office.name)}<small>${escapeHtml(office.version)}</small>`;
+      const activationCell = `${activationBadge(windowsActivation.activated, 'Windows')} ${activationBadge(officeActivation.activated, 'Office')}`;
 
-      const clientSoftware = isWindows ? getClientSoftware(client) : [];
-      const services = Array.isArray(client.services) ? client.services : [];
-      const itemCount = isWindows ? clientSoftware.length : services.length;
+      const clientSoftware = getClientSoftware(client);
+
+      const itemCount = clientSoftware.length;
 
       const descriptionCell = state.adDescriptionSyncEnabled
-        ? (isWindows ? formatAdDescription(client) : formatLinuxAdDescription(client))
-        : (isWindows ? formatDescriptionEditor(client, clientId) : formatLinuxDescriptionEditor(client, clientId));
+        ? (formatAdDescription(client))
+        : (formatDescriptionEditor(client, clientId));
 
       const cpu = client.cpu || {};
-      const cpuName = isWindows ? cpu.name : cpu.model;
+      const cpuName = cpu.name;
       const cpuText = cpuName
-        ? `${escapeHtml(cpuName)}${cpu.cores ? `, ${Number(cpu.cores) || 0} cores` : ''}${isWindows && cpu.clockMhz ? `, ${(cpu.clockMhz / 1000).toFixed(2)} GHz` : ''}`
+        ? `${escapeHtml(cpuName)}${cpu.cores ? `, ${Number(cpu.cores) || 0} cores` : ''}${cpu.clockMhz ? `, ${(cpu.clockMhz / 1000).toFixed(2)} GHz` : ''}`
         : 'Unknown';
       const ramGb = client.ramTotalMb
         ? (client.ramTotalMb >= 1024 ? `${Math.round(client.ramTotalMb / 1024)} GB` : `${Number(client.ramTotalMb) || 0} MB`)
         : 'Unknown';
-      // ramModules is a Windows-only field (no Linux counterpart in the
-      // Go client's report), so the per-module grid only ever renders for
-      // Windows rows.
-      const ramModulesHtml = isWindows ? formatRamModulesHtml(client.ramModules) : null;
+      const ramModulesHtml = formatRamModulesHtml(client.ramModules);
       const disksSummary = (client.disks || []).map(d => {
         const size = d.sizeGb ? ` ${d.sizeGb} GB` : '';
         const badge = d.usb ? ' <span class="usb-badge">USB</span>' : '';
@@ -5777,8 +3240,7 @@
       const { key: clientSoftwareSortKey, dir: clientSoftwareSortDir } = state.sort.clientSoftware;
       const sortedClientSoftware = applySort(clientSoftware, item => clientSoftwareSortValue(item, clientSoftwareSortKey), clientSoftwareSortDir);
 
-      const nestedTable = isWindows
-        ? `<h2>${escapeHtml(client.computerName)} software <button type="button" class="export-button rescan-wsus-now-button" data-rescan-wsus-now="${escapeHtml(client.computerName)}">Rescan WSUS now</button><span class="rescan-wsus-now-status" data-rescan-wsus-now-status="${escapeHtml(client.computerName)}"></span> <button type="button" class="export-button install-windows-updates-now-button" data-install-windows-updates-now="${escapeHtml(client.computerName)}">Install Windows updates now</button><span class="install-windows-updates-now-status" data-install-windows-updates-now-status="${escapeHtml(client.computerName)}"></span> <button type="button" class="export-button install-third-party-software-now-button" data-install-third-party-software-now="${escapeHtml(client.computerName)}">Install third-party software now</button><span class="install-third-party-software-now-status" data-install-third-party-software-now-status="${escapeHtml(client.computerName)}"></span></h2>
+      const nestedTable = `<h2>${escapeHtml(client.computerName)} software</h2>
             <table class="nested-table">
               <thead><tr>
                 <th data-sort-table="clientSoftware" data-sort-key="name" class="sortable">Name</th>
@@ -5792,36 +3254,9 @@
                 <td>${escapeHtml(item.publisher)}</td>
                 <td>${escapeHtml(formatInstallDate(item.installDate))}</td>
               </tr>`).join('') || '<tr><td colspan="4" class="empty">No software records.</td></tr>'}</tbody>
-            </table>`
-        : `<h2>${escapeHtml(client.hostname)} services</h2>
-            <table class="nested-table">
-              <thead><tr><th>Name</th><th>Unit</th><th>Version</th><th>Active</th></tr></thead>
-              <tbody>${services.map(item => `<tr>
-                <td>${escapeHtml(item.name)}</td>
-                <td>${escapeHtml(item.unit || '')}</td>
-                <td>${escapeHtml(item.version)}</td>
-                <td>${serviceActiveDot(item.active !== false)}</td>
-              </tr>`).join('') || '<tr><td colspan="4" class="empty">No service records.</td></tr>'}</tbody>
             </table>`;
 
-      // Windows-only: client.licenses is already redacted to {product, source}
-      // by the server (LoadClientReports, Task 4) - the real key value is
-      // fetched on demand from GET .../license-keys (Task 5) only when a row's
-      // "show" button is clicked, and cached in state.revealedLicenseKeys so a
-      // second click that re-masks the value never re-fetches. The API's real
-      // client identifier is client.computerName (see SendClientLicenseKeys in
-      // WindowsInventoryLiteServer.cs), not the safeId()-hashed `clientId`
-      // used elsewhere on this row purely for DOM wiring (expand/collapse) -
-      // data-client-id below carries computerName, same convention as
-      // formatDescriptionEditor's separate data-computer-name attribute.
-      const clientLicenseKeys = isWindows ? (client.licenses || []) : [];
-      // "No sources configured at all" and "sources configured but this
-      // client found none" used to render identically - nothing - making
-      // "the feature never ran," "it ran and found nothing," and "it's
-      // broken" indistinguishable to an admin. Now: no sources anywhere ->
-      // stay silent (nothing to show, avoid clutter on every row); at
-      // least one source configured but this client's own report has none
-      // -> say so explicitly instead of omitting the section.
+      const clientLicenseKeys = (client.licenses || []);
       const licenseKeysTable = clientLicenseKeys.length
         ? `<h2>${escapeHtml(client.computerName)} license keys</h2>
             <table class="nested-table">
@@ -5832,18 +3267,16 @@
                 <td><button class="link-button" type="button" data-reveal-license-key data-client-id="${escapeHtml(client.computerName)}" data-license-key-index="${index}">•••••• (show)</button></td>
               </tr>`).join('')}</tbody>
             </table>`
-        : (isWindows && state.licenseKeySources.length > 0
+        : (state.licenseKeySources.length > 0
             ? `<h2>${escapeHtml(client.computerName)} license keys</h2><p class="cert-hint">No license keys found for this client.</p>`
             : '');
 
-      const detailsHidden = state.expandedDetails.has((isWindows ? 'client:' : 'linux-client:') + clientId) ? '' : 'hidden';
-      const detailsAttr = isWindows ? `data-client-details="${clientId}"` : `data-linux-client-details="${clientId}"`;
-      const deleteAttr = isWindows
-        ? `data-delete-client="${escapeHtml(client.computerName)}"`
-        : `data-delete-linux-client="${escapeHtml(client.hostname)}"`;
+      const detailsHidden = state.expandedDetails.has(('client:') + clientId) ? '' : 'hidden';
+      const detailsAttr = `data-client-details="${clientId}"`;
+      const deleteAttr = `data-delete-client="${escapeHtml(client.computerName)}"`;
 
       return `<tr class="${staleClass}">
-        ${checkboxCell}
+
         <td><button class="link-button" type="button" ${expandAttr}>${escapeHtml(clientDisplayName(client))}</button> <small class="platform-tag">${escapeHtml(clientPlatformLabel(client))}</small>${domainHtml}${ipAddressesHtml ? `<small class="mono">${ipAddressesHtml}</small>` : ''}</td>
         <td>${statusBadges}</td>
         <td>${escapeHtml(client.clientVersion)}</td>
@@ -5852,11 +3285,11 @@
         <td>${activationCell}</td>
         <td>${itemCount}</td>
         <td>${descriptionCell}</td>
-        <td>${escapeHtml(formatDateTime(client.collectedAt || client.sourceUpdatedAt))}${client.servicesStatusCollectedAt ? `<small>Services checked: ${escapeHtml(formatDateTime(client.servicesStatusCollectedAt))}</small>` : ''}</td>
+        <td>${escapeHtml(formatDateTime(client.collectedAt || client.sourceUpdatedAt))}</td>
         <td><button class="danger-button-ghost" type="button" ${deleteAttr}>Delete</button></td>
       </tr>
       <tr class="details-row ${detailsHidden}" ${detailsAttr}>
-        <td colspan="11">
+        <td colspan="10">
           <div class="details">
             <div class="hw-summary">
               <div><strong>CPU</strong><span>${cpuText}</span></div>
@@ -5869,27 +3302,16 @@
         </td>
       </tr>`;
       } catch (err) {
-        // One client's report having an unexpected shape (missing/wrong-typed
-        // field) must not take down every other row - without this, a single
-        // malformed report throws inside Array.prototype.map and aborts the
-        // whole table (and, since render() calls this synchronously with no
-        // isolation of its own, every other dashboard section too).
         console.error('Failed to render a client row - its report may have an unexpected shape', client, err);
         const label = escapeHtml((client && (client.computerName || client.hostname)) || 'unknown');
-        return `<tr><td colspan="11" class="empty">Could not render ${label} - its report has an unexpected shape. See the browser console for details.</td></tr>`;
+        return `<tr><td colspan="10" class="empty">Could not render ${label} - its report has an unexpected shape. See the browser console for details.</td></tr>`;
       }
     });
 
-    byId('inventoryBody').innerHTML = rows.join('') || '<tr><td colspan="11" class="empty">No matching inventory records.</td></tr>';
-    // The clientSoftware <th> elements above are rebuilt from scratch on
-    // every call (they live inside inventoryBody's innerHTML, unlike the
-    // Clients/Software/Hardware/Licenses <thead>s, which are static in
-    // index.html and persist across renders) - the earlier renderSortHeaders()
-    // call above ran before they existed, so re-run it now that they're in
-    // the DOM to give the active clientSoftware sort column its arrow.
+    byId('inventoryBody').innerHTML = rows.join('') || '<tr><td colspan="10" class="empty">No matching inventory records.</td></tr>';
     renderSortHeaders();
     if (editingClientId) {
-      const platformSelector = editingIsLinux ? '[data-platform="linux"]' : ':not([data-platform])';
+      const platformSelector = ':not([data-platform])';
       const restoredInput = document.querySelector(`.description-edit-input[data-description-client="${editingClientId}"]${platformSelector}`);
       if (restoredInput) {
         restoredInput.value = editingValue;
@@ -5898,112 +3320,14 @@
       }
     }
     renderPager('clientsPager', 'clients', page, totalPages, () => renderFilteredClientsTable());
-    updateClientsSelectAllUi();
-    updateClientsBulkActionBar();
-  }
 
-  // Reflects state.selectedClients onto the Clients table's header "select
-  // all" checkbox: checked when every currently rendered SELECTABLE row is
-  // selected, indeterminate when some (but not all) are. Reads the live
-  // .client-select-checkbox nodes (not pageItems, which is local to
-  // renderClientsTable) so this also stays correct after a single row's own
-  // checkbox change, mirroring updateUpdatesSelectAllUi's "state, not a
-  // captured array" approach - minus that function's cross-page "select all
-  // matching" hint, which this simpler feature has no equivalent of (see
-  // state.selectedClients' doc comment). Linux rows render no checkbox at
-  // all (see checkboxCell above), so pageKeys here already excludes them
-  // without any extra filtering - a page of 2 Windows + 1 Linux row with
-  // both Windows rows checked reports checked=true (2 of 2 selectable),
-  // never indeterminate, because the Linux row was never counted.
-  function updateClientsSelectAllUi() {
-    const selectAllCheckbox = byId('clientsSelectAll');
-    if (!selectAllCheckbox) return;
-    const pageKeys = Array.from(document.querySelectorAll('.client-select-checkbox')).map(cb => cb.dataset.clientSelect);
-    const selectedCount = pageKeys.filter(key => state.selectedClients.has(key)).length;
-    selectAllCheckbox.checked = pageKeys.length > 0 && selectedCount === pageKeys.length;
-    selectAllCheckbox.indeterminate = selectedCount > 0 && selectedCount < pageKeys.length;
+
   }
 
   // Shows/hides the Clients table's bulk action bar and keeps its live
   // count in sync with state.selectedClients - the single source of truth,
   // not a DOM count, so a selection made before a filter/page change is
   // still reflected once that change hides the checkbox that set it.
-  function updateClientsBulkActionBar() {
-    const bar = byId('clientsBulkActionBar');
-    if (!bar) return;
-    bar.classList.toggle('hidden', state.selectedClients.size === 0);
-    const countEl = byId('clientsBulkActionCount');
-    if (countEl) countEl.textContent = `${state.selectedClients.size} selected`;
-  }
-
-  // Fires the same per-machine POST /api/v1/clients/install-windows-updates-now
-  // the per-row "Install Windows updates now" button (see the delegated
-  // [data-install-windows-updates-now] handler below) already uses, once per
-  // selected computer, and reports how many of the selection actually
-  // succeeded. Promise.all (not allSettled) is fine here - a network
-  // failure is already caught inline and a non-ok response is already
-  // treated as "didn't count" without the promise ever rejecting.
-  function installSelectedClientsWindowsUpdatesNow() {
-    const names = Array.from(state.selectedClients);
-    if (names.length === 0) return;
-    const button = byId('clientsBulkInstallWindowsUpdatesButton');
-    const statusEl = byId('clientsBulkInstallWindowsUpdatesStatus');
-    button.disabled = true;
-    if (statusEl) statusEl.textContent = 'Requesting...';
-    let succeeded = 0;
-    Promise.all(names.map(name =>
-      fetch(`/api/v1/clients/install-windows-updates-now?computerName=${encodeURIComponent(name)}`, { method: 'POST' })
-        .then(res => { if (res.ok) succeeded += 1; })
-        .catch(() => {})
-    )).then(() => {
-      if (statusEl) statusEl.textContent = `Requested for ${succeeded} of ${names.length} machine(s).`;
-      button.disabled = false;
-    });
-  }
-
-  // Bulk sibling of the per-row "Install third-party software now" button -
-  // fires the same POST /api/v1/clients/install-third-party-software-now
-  // once per selected computer. Same Promise.all/success-counting shape as
-  // installSelectedClientsWindowsUpdatesNow just above.
-  function installSelectedClientsThirdPartySoftwareNow() {
-    const names = Array.from(state.selectedClients);
-    if (names.length === 0) return;
-    const button = byId('clientsBulkInstallThirdPartySoftwareButton');
-    const statusEl = byId('clientsBulkInstallThirdPartySoftwareStatus');
-    button.disabled = true;
-    if (statusEl) statusEl.textContent = 'Requesting...';
-    let succeeded = 0;
-    Promise.all(names.map(name =>
-      fetch(`/api/v1/clients/install-third-party-software-now?computerName=${encodeURIComponent(name)}`, { method: 'POST' })
-        .then(res => { if (res.ok) succeeded += 1; })
-        .catch(() => {})
-    )).then(() => {
-      if (statusEl) statusEl.textContent = `Requested for ${succeeded} of ${names.length} machine(s).`;
-      button.disabled = false;
-    });
-  }
-
-  // Bulk sibling of the per-row "Rescan WSUS now" button - fires the same
-  // POST /api/v1/windows-updates/rescan-now once per selected computer.
-  // Same Promise.all/success-counting shape as
-  // installSelectedClientsWindowsUpdatesNow above.
-  function rescanSelectedClientsWsusNow() {
-    const names = Array.from(state.selectedClients);
-    if (names.length === 0) return;
-    const button = byId('clientsBulkRescanWsusButton');
-    const statusEl = byId('clientsBulkRescanWsusStatus');
-    button.disabled = true;
-    if (statusEl) statusEl.textContent = 'Requesting...';
-    let succeeded = 0;
-    Promise.all(names.map(name =>
-      fetch(`/api/v1/windows-updates/rescan-now?computerName=${encodeURIComponent(name)}`, { method: 'POST' })
-        .then(res => { if (res.ok) succeeded += 1; })
-        .catch(() => {})
-    )).then(() => {
-      if (statusEl) statusEl.textContent = `Requested for ${succeeded} of ${names.length} machine(s).`;
-      button.disabled = false;
-    });
-  }
 
   // Applies the .os-filter's current Clients selection before delegating to
   // renderClientsTable - the single place that combines the two, so every
@@ -6067,47 +3391,6 @@
         openLicenseForSoftware(button.dataset.softwareLicenseName, button.dataset.softwareLicenseVersion);
       });
     });
-  }
-
-  // Mirrors renderSoftwareTable (Windows) - row-expand shows which
-  // computers have this service (no License column, no publisher - this
-  // project has no Linux licensing concept and ServiceInfo has no
-  // publisher field).
-  function renderLinuxServicesTable(clients) {
-    const tbody = byId('linuxServicesBody');
-    if (!tbody) return;
-
-    const query = byId('searchInput').value.trim();
-    const { key: sortKey, dir: sortDir } = state.sort.linuxServices;
-    const filtered = applySort(getLinuxServicesGroups(clients).filter(g => linuxServicesMatches(g, query)), g => linuxServicesSortValue(g, sortKey), sortDir);
-    const { items: pageItems, page, totalPages } = paginate(filtered, state.page.linuxServices, state.pageSize.linuxServices);
-    state.page.linuxServices = page;
-
-    const rows = pageItems.map(group => {
-      const computers = group.clients.map(client => {
-        const badge = client.active === false ? ' <span class="usb-badge">INACTIVE</span>' : '';
-        return `<li>${escapeHtml(client.hostname)}${badge}</li>`;
-      }).join('');
-      const groupId = safeId('linux:' + group.name + '\u001f' + group.version);
-      const detailsHidden = state.expandedDetails.has('linux-services:' + groupId) ? '' : 'hidden';
-
-      return `<tr>
-        <td><button class="link-button" type="button" data-linux-services="${groupId}">${escapeHtml(group.name)}</button></td>
-        <td>${escapeHtml(group.version)}</td>
-        <td class="hw-num">${group.clients.length}</td>
-      </tr>
-      <tr class="details-row ${detailsHidden}" data-linux-services-details="${groupId}">
-        <td colspan="3">
-          <div class="details">
-            <h2>${escapeHtml(group.name)}</h2>
-            <ul class="computer-list">${computers}</ul>
-          </div>
-        </td>
-      </tr>`;
-    });
-
-    tbody.innerHTML = rows.join('') || '<tr><td colspan="3" class="empty">No matching service records.</td></tr>';
-    renderPager('linuxServicesPager', 'linuxServices', page, totalPages, () => renderLinuxServicesTable(state.linuxClients));
   }
 
   function loadIngestionRejectionLog() {
@@ -6174,55 +3457,6 @@
       })
       .finally(() => {
         byId('debugLogClearButton').disabled = false;
-      });
-  }
-
-  function loadWsusDownloadLog() {
-    fetch('/api/v1/windows-updates/download-log', { cache: 'no-store' })
-      .then(response => {
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        return response.json();
-      })
-      .then(data => renderWsusDownloadLog(data.entries || []))
-      .catch(error => {
-        byId('wsusDownloadLogBody').innerHTML = `<tr><td colspan="5" class="empty">Log unavailable: ${escapeHtml(error.message)}</td></tr>`;
-      });
-  }
-
-  function renderWsusDownloadLog(entries) {
-    const tbody = byId('wsusDownloadLogBody');
-    tbody.innerHTML = entries.map(entry => {
-      const resultText = entry.success
-        ? 'Success'
-        : `Failed (${escapeHtml(entry.errorCategory || 'unknown')})`;
-      const detailsText = entry.success
-        ? `${escapeHtml((entry.sha256Hash || '').substring(0, 12))}... - ${entry.sizeBytes || 0} bytes`
-        : escapeHtml(entry.errorMessage || '');
-      const itemText = entry.kind === 'kb' ? escapeHtml(entry.kbId || '') : 'wsusscn2.cab';
-      return `
-        <tr>
-          <td>${escapeHtml(formatDateTime(entry.timestampUtc))}</td>
-          <td>${escapeHtml(entry.source)}</td>
-          <td>${itemText}</td>
-          <td>${resultText}</td>
-          <td>${detailsText}</td>
-        </tr>
-      `;
-    }).join('') || '<tr><td colspan="5" class="empty">No WSUS download attempts recorded yet.</td></tr>';
-  }
-
-  function clearWsusDownloadLog() {
-    if (!window.confirm('Clear the entire WSUS download attempt log? This cannot be undone.')) return;
-    byId('wsusDownloadLogClearButton').disabled = true;
-    fetch('/api/v1/windows-updates/download-log', { method: 'DELETE', cache: 'no-store' })
-      .then(response => response.json().then(data => ({ ok: response.ok, data })))
-      .then(({ ok, data }) => {
-        if (!ok) throw new Error(data.error || 'Clear failed');
-        loadWsusDownloadLog();
-      })
-      .catch(error => window.alert(`Failed to clear: ${error.message}`))
-      .finally(() => {
-        byId('wsusDownloadLogClearButton').disabled = false;
       });
   }
 
@@ -6437,26 +3671,11 @@
     renderPager('ingestionRejectionsPager', 'ingestionRejections', page, totalPages, () => renderIngestionRejectionsTable());
   }
 
-  // One <li> per computer inside an expanded hardware group. Cross-platform:
-  // the display name falls back to hostname for Linux clients, the platform
-  // tag is derived from which name field is present, and domain (Windows
-  // only) is rendered only when the client actually reports one - piping an
-  // absent domain through escapeHtml would print the literal word "Unknown"
-  // under every Linux entry. extraHtml carries the per-computer,
-  // instance-specific detail a merged group can no longer show as a table
-  // column (CPU cores/clock - VMs sharing a model often have different
-  // vCPU allocations, RAM module count).
   function hardwareComputerItem(client, extraHtml) {
     const domain = client.domain ? `<small>${escapeHtml(client.domain)}</small>` : '';
     return `<li>${escapeHtml(clientDisplayName(client))} <small class="platform-tag">${escapeHtml(clientPlatformLabel(client))}</small>${extraHtml || ''}${domain}</li>`;
   }
 
-  // The single cross-platform Hardware page: three stacked group-by tables
-  // (CPU/Storage/RAM) built from state.clients and state.linuxClients
-  // together (callers pass getAllClients()). Replaces the former
-  // renderHardwarePage/renderLinuxHardwarePage pair and reuses the Windows
-  // side's DOM ids and hwCpu/hwDisk/hwRam sort+page state, which were always
-  // per-table rather than per-platform.
   function renderHardwarePage(clients) {
     const query = byId('searchInput').value.trim();
 
@@ -6581,15 +3800,13 @@
     byId('licensesView').classList.toggle('hidden', !(state.view === 'licenses' && state.subview === 'catalog'));
     byId('licenseKeySourcesView').classList.toggle('hidden', !(state.view === 'licenses' && state.subview === 'sources'));
     byId('licensesKeysView').classList.toggle('hidden', !(state.view === 'licenses' && state.subview === 'keys'));
-    byId('windowsUpdatesMissingView').classList.toggle('hidden', !(state.view === 'softwareCatalog' && state.subview === 'windowsUpdates-missing'));
-    byId('windowsUpdatesView').classList.toggle('hidden', !(state.view === 'softwareCatalog' && state.subview === 'windowsUpdates-catalog'));
-    byId('thirdPartySoftwareView').classList.toggle('hidden', !(state.view === 'softwareCatalog' && state.subview === 'thirdParty'));
+
     byId('loggingView').classList.toggle('hidden', !(state.view === 'systemLogs' && state.subview === 'ingestion'));
     byId('installHistoryView').classList.toggle('hidden', !(state.view === 'taskHistory' && state.subview === 'agentPush'));
-    byId('softwareJobHistoryView').classList.toggle('hidden', !(state.view === 'taskHistory' && state.subview === 'software'));
+
     byId('debugLogView').classList.toggle('hidden', !(state.view === 'systemLogs' && state.subview === 'debug'));
-    byId('wsusDownloadLogView').classList.toggle('hidden', !(state.view === 'taskHistory' && state.subview === 'wsusDownloads'));
-    byId('linuxServicesView').classList.toggle('hidden', state.view !== 'linuxServices');
+
+
     // The former Deploy sections, now Operations > Agent Actions' 3
     // sub-tabs: Actions shows both platforms' sections together (stacked,
     // own headings); Push & Schedule and Update Package are each already
@@ -6603,7 +3820,7 @@
     byId('serverSettingsView').classList.toggle('hidden', !(state.view === 'settings' && state.subview === 'server'));
     byId('generalStatusView').classList.toggle('hidden', !(state.view === 'settings' && state.subview === 'server'));
     byId('windowsSettingsView').classList.toggle('hidden', !(state.view === 'settings' && state.subview === 'windows'));
-    byId('linuxSettingsView').classList.toggle('hidden', !(state.view === 'settings' && state.subview === 'linux'));
+
     byId('credentialsView').classList.toggle('hidden', !(state.view === 'settings' && state.subview === 'credentials'));
     byId('certificateView').classList.toggle('hidden', !(state.view === 'settings' && state.subview === 'security'));
     byId('adminPasswordView').classList.toggle('hidden', !(state.view === 'settings' && state.subview === 'security'));
@@ -6612,21 +3829,21 @@
     byId('softwareTab').classList.toggle('active', state.view === 'software');
     byId('hardwareTab').classList.toggle('active', state.view === 'hardware');
     byId('licensesTab').classList.toggle('active', state.view === 'licenses');
-    byId('softwareCatalogTab').classList.toggle('active', state.view === 'softwareCatalog');
-    byId('operationsDropdownButton').classList.toggle('active', ['softwareCatalog', 'agentActions'].includes(state.view));
+
+    byId('operationsDropdownButton').classList.toggle('active', [ 'agentActions'].includes(state.view));
     byId('agentActionsTab').classList.toggle('active', state.view === 'agentActions');
-    byId('linuxServicesTab').classList.toggle('active', state.view === 'linuxServices');
-    byId('inventoryDropdownButton').classList.toggle('active', ['clients', 'software', 'linuxServices', 'hardware', 'licenses'].includes(state.view));
+
+    byId('inventoryDropdownButton').classList.toggle('active', ['clients', 'software',  'hardware', 'licenses'].includes(state.view));
     byId('historyLogsDropdownButton').classList.toggle('active', ['taskHistory', 'systemLogs'].includes(state.view));
     byId('systemLogsTab').classList.toggle('active', state.view === 'systemLogs');
     byId('taskHistoryTab').classList.toggle('active', state.view === 'taskHistory');
     byId('settingsTab').classList.toggle('active', state.view === 'settings');
     const isInventoryView = inventoryViews.includes(state.view);
-    const isLinuxInventoryView = linuxInventoryViews.includes(state.view);
-    byId('searchInput').classList.toggle('hidden', !isInventoryView && !isLinuxInventoryView);
-    byId('topbar').classList.toggle('hidden', !isInventoryView && !isLinuxInventoryView);
-    byId('generatedAt').classList.toggle('hidden', !isInventoryView && !isLinuxInventoryView);
-    byId('osFilter').classList.toggle('hidden', !(state.view === 'hardware' || state.view === 'clients'));
+
+    byId('searchInput').classList.toggle('hidden', !isInventoryView);
+    byId('topbar').classList.toggle('hidden', !isInventoryView);
+    byId('generatedAt').classList.toggle('hidden', !isInventoryView);
+
     renderOsFilterActive();
     renderSubtabStrips();
     recalculateActivePagination();
@@ -6727,16 +3944,7 @@
         // Silent - see function comment above.
       });
 
-    // Linux data has no separate change-fingerprint (its own dataset is
-    // much smaller in practice than the Windows fleet this project was
-    // built around) - loadLinuxClients() always re-fetches+re-renders on
-    // every 30s tick while a view that reads Linux data is open, same
-    // silent-on-failure behavior as the Windows poll above. That now
-    // includes the Dashboard (combined tiles/charts) and the merged
-    // Hardware view, not just the Linux Inventory tabs.
-    if (linuxDataViews.includes(state.view)) {
-      loadLinuxClients();
-    }
+    {}
 
     // Separate fetch, badge-only: the Manage dropdown "Client updates" count should
     // stay live even when the Client updates tab itself isn't open. A full
@@ -6755,20 +3963,7 @@
         // Silent - matches the clients-poll fetch above.
       });
 
-    // Same badge-only concern as the Windows fetch above, for the Linux
-    // "Client updates" Manage dropdown count - this was missing entirely, so the
-    // count only ever appeared after the user opened the Linux Client
-    // updates tab directly (which populates it as a side effect of
-    // loadLinuxClientUpdates()).
-    fetch('/api/v1/linux-client-updates', { cache: 'no-store' })
-      .then(response => {
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        return response.json();
-      })
-      .then(handleLinuxClientUpdatesSummary)
-      .catch(() => {
-        // Silent - matches the clients-poll fetch above.
-      });
+
   }
 
   function startPolling() {
@@ -6835,28 +4030,6 @@
       // Silent - matches pollForUpdates()'s badge fetch.
     });
 
-  // Same badge-only fetch pollForUpdates() does on every tick, run once
-  // immediately on page load - otherwise the Linux Manage dropdown badge stays
-  // blank until the first 30s poll tick or the user opens Linux Client
-  // updates directly (which populates it as a side effect).
-  fetch('/api/v1/linux-client-updates', { cache: 'no-store' })
-    .then(response => {
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      return response.json();
-    })
-    .then(handleLinuxClientUpdatesSummary)
-    .catch(() => {
-      // Silent - matches pollForUpdates()'s badge fetch.
-    });
-
-  // Unconditional, mirroring the initial /api/v1/clients fetch above:
-  // state.linuxClients must be populated regardless of which view the user
-  // lands on, because the Dashboard's combined tiles/charts and the merged
-  // Hardware view both read it. Previously this only ran when a Linux
-  // Inventory tab was opened, so a user landing on the Dashboard saw
-  // Windows-only counts until they clicked into a Linux tab.
-  loadLinuxClients();
-
   loadLicenses();
 
   byId('searchInput').addEventListener('input', () => {
@@ -6865,13 +4038,9 @@
     state.page.hwCpu = 1;
     state.page.hwDisk = 1;
     state.page.hwRam = 1;
-    state.page.linuxServices = 1;
+
     render();
-    // The merged Clients table is redrawn by render() itself now; only the
-    // Linux Services table still lives outside that pipeline.
-    if (state.view === 'linuxServices') {
-      renderLinuxServicesTable(state.linuxClients);
-    }
+    {}
   });
 
   let paginationResizeTimer = null;
@@ -6899,8 +4068,7 @@
     ['dashWindowsActivatedTile', () => navigateToClientsSortedBy('activation', 'windows')],
     ['dashOfficeActivatedTile', () => navigateToClientsSortedBy('officeActivation', 'windows')],
     ['dashStaleTile', () => navigateToClientsSortedBy('collectedAt', 'all')],
-    ['dashWuDisabledTile', () => navigateToClientsSortedBy('wuServiceUnavailable', 'windows')]
-  ];
+    ];
   dashboardTileHandlers.forEach(([id, handler]) => {
     byId(id).addEventListener('click', handler);
     byId(id).addEventListener('keydown', event => {
@@ -6928,79 +4096,30 @@
     if (state.view === 'agentActions') loadAgentActionsSubviewData(state.subview);
     if (state.view === 'settings') loadSettingsSubviewData(state.subview);
     if (state.view === 'licenses') loadLicensesSubviewData(state.subview);
-    if (state.view === 'softwareCatalog') loadSoftwareCatalogSubviewData(state.subview);
+    {}
     if (state.view === 'systemLogs') loadSystemLogsSubviewData(state.subview);
     if (state.view === 'taskHistory') loadTaskHistorySubviewData(state.subview);
-    if (state.view === 'clients' || state.view === 'linuxServices' || state.view === 'hardware') loadLinuxClients();
+    {}
     // See the matching comment in setView - keeps the Software table's
     // License-button matching in sync with state.licenses on every
     // navigation to this view, not just via setView's own direct calls.
     if (state.view === 'software') loadLicenses();
   });
   byId('pkgServerUrl').value = `${window.location.origin}/api/v1/inventory`;
-  byId('linuxPkgServerUrl').value = `${window.location.origin}/api/v1/linux/inventory`;
+
   byId('clientAction').addEventListener('change', updateInstallFieldVisibility);
-  byId('clientActionMode').addEventListener('change', updateInstallFieldVisibility);
-  byId('installSshAuthMode').addEventListener('change', updateInstallFieldVisibility);
-  byId('installPreferredSubnetSaveButton').addEventListener('click', saveInstallPreferredSubnet);
-  byId('installTrustNewHostKeys').addEventListener('change', updateInstallTrustNewHostKeysUi);
-  byId('installAcknowledgeHostKeyRisk').addEventListener('change', updateInstallTrustNewHostKeysUi);
-  byId('linuxUpdatesAuthMode').addEventListener('change', updateLinuxUpdatesAuthModeFieldsUi);
-  // linuxUpdatesSelectAll/linuxUpdatesPushButton/updatesUseAdCredentials
-  // listeners removed here: Task 1's merged Deploy > Updates markup has no
-  // such elements any more (one shared updatesSelectAll/updatesPushButton
-  // now covers both platforms, and Windows credentials moved to the
-  // updatesWinRmAuthMode dropdown below) - the old byId() calls threw and
-  // aborted this whole setup block before it reached the wiring below.
-  // Re-wiring push-dispatch/credential-UI to the new elements is Task 3's
-  // job, not this one's.
-  byId('linuxUpdatesPreferredSubnetSaveButton').addEventListener('click', saveLinuxUpdatesPreferredSubnet);
-  byId('linuxUpdatesTrustNewHostKeys').addEventListener('change', updateLinuxUpdatesTrustNewHostKeysUi);
-  byId('linuxUpdatesAcknowledgeHostKeyRisk').addEventListener('change', updateLinuxUpdatesTrustNewHostKeysUi);
-  byId('linuxUpdatesScheduleMode').addEventListener('change', updateLinuxUpdatesScheduleFieldVisibility);
-  byId('linuxUpdatesScheduleSaveButton').addEventListener('click', saveLinuxUpdateSchedule);
+
   byId('installWinRmAuthMode').addEventListener('change', updateInstallFieldVisibility);
   byId('updatesWinRmAuthMode').addEventListener('change', updateUpdatesCredentialFieldVisibility);
   byId('installButton').addEventListener('click', startClientActionJob);
   byId('installLoadAdAllButton').addEventListener('click', () => loadTargetsFromAd(false));
   byId('installLoadAdMissingButton').addEventListener('click', () => loadTargetsFromAd(true));
   byId('exportClientsBtn').addEventListener('click', exportClients);
-  byId('clientsBulkInstallWindowsUpdatesButton').addEventListener('click', installSelectedClientsWindowsUpdatesNow);
-  byId('clientsBulkInstallThirdPartySoftwareButton').addEventListener('click', installSelectedClientsThirdPartySoftwareNow);
-  byId('clientsBulkRescanWsusButton').addEventListener('click', rescanSelectedClientsWsusNow);
-  byId('clientsSelectAll').addEventListener('change', () => {
-    // Only ever toggles the CURRENTLY RENDERED page's rows, same scope
-    // updatesSelectAll's own handler below documents - there is no
-    // cross-page "select all matching" for this simpler feature. Querying
-    // .client-select-checkbox already excludes Linux rows (no such element
-    // renders for them - see checkboxCell in renderClientsTable), so this
-    // loop naturally only ever touches Windows rows without needing an
-    // isWindows check of its own.
-    const checked = byId('clientsSelectAll').checked;
-    document.querySelectorAll('.client-select-checkbox').forEach(checkbox => {
-      checkbox.checked = checked;
-      const key = checkbox.dataset.clientSelect;
-      if (checked) {
-        state.selectedClients.add(key);
-      } else {
-        state.selectedClients.delete(key);
-      }
-    });
-    updateClientsSelectAllUi();
-    updateClientsBulkActionBar();
-  });
+
   byId('exportSoftwareBtn').addEventListener('click', exportSoftware);
   byId('exportCpuBtn').addEventListener('click', exportHardwareCpu);
   byId('exportDiskBtn').addEventListener('click', exportHardwareDisk);
   byId('exportRamBtn').addEventListener('click', exportHardwareRam);
-  // Delegated on document so it keeps working after any of these buttons'
-  // rows get replaced outside the full render() pipeline - e.g. a
-  // standalone renderFilteredClientsTable() triggered by the Clients
-  // pager's Prev/Next, the OS filter, a Linux poll tick, or
-  // recalculateActivePagination's live-resize re-render. Binding listeners
-  // on the buttons themselves would require re-binding after every
-  // innerHTML replacement; delegation needs binding exactly once, here,
-  // regardless of how the table DOM changes.
   document.addEventListener('click', e => {
     const th = e.target.closest('th[data-sort-key]');
     if (th) {
@@ -7015,21 +4134,10 @@
         current.dir = 1;
       }
       if (state.page[table] !== undefined) state.page[table] = 1;
-      // render() doesn't touch the Linux Services, Updates, or License key
-      // sources tables (each is loaded and rendered through its own
-      // load.../setView() path, not the main render pipeline) - re-render
-      // them directly. Every other table, including the merged Clients
-      // table (data-sort-table="clients"), goes through render().
-      if (table === 'linuxServices') {
-        renderLinuxServicesTable(state.linuxClients);
-      } else if (table === 'updates') {
+      else if (table === 'updates') {
         renderMergedUpdatesTable();
       } else if (table === 'licenseKeySources') {
         renderLicenseKeySources();
-      } else if (table === 'windowsUpdatesMissing') {
-        renderWsusMissingSummary();
-      } else if (table === 'windowsUpdatesCatalog') {
-        renderWindowsUpdates();
       } else {
         render();
       }
@@ -7150,104 +4258,23 @@
       return;
     }
 
-    const linuxClientBtn = e.target.closest('[data-linux-client]');
-    if (linuxClientBtn) {
-      const key = 'linux-client:' + linuxClientBtn.dataset.linuxClient;
-      const row = document.querySelector(`[data-linux-client-details="${linuxClientBtn.dataset.linuxClient}"]`);
-      if (row) {
-        const nowHidden = row.classList.toggle('hidden');
-        if (nowHidden) { state.expandedDetails.delete(key); } else { state.expandedDetails.add(key); }
-      }
-      return;
-    }
 
-    const linuxServicesBtn = e.target.closest('[data-linux-services]');
-    if (linuxServicesBtn) {
-      const key = 'linux-services:' + linuxServicesBtn.dataset.linuxServices;
-      const row = document.querySelector(`[data-linux-services-details="${linuxServicesBtn.dataset.linuxServices}"]`);
-      if (row) {
-        const nowHidden = row.classList.toggle('hidden');
-        if (nowHidden) { state.expandedDetails.delete(key); } else { state.expandedDetails.add(key); }
-      }
-      return;
-    }
+    {}
 
-    const softwareJobBtn = e.target.closest('[data-software-job-toggle]');
-    if (softwareJobBtn) {
-      const rowKey = softwareJobBtn.dataset.softwareJobToggle;
-      const key = 'software-job:' + rowKey;
-      const row = document.querySelector(`[data-software-job-details="${CSS.escape(rowKey)}"]`);
-      if (row) {
-        const nowHidden = row.classList.toggle('hidden');
-        if (nowHidden) { state.expandedDetails.delete(key); } else { state.expandedDetails.add(key); }
-      }
-      return;
-    }
 
-    const rescanWsusBtn = e.target.closest('[data-rescan-wsus-now]');
-    if (rescanWsusBtn) {
-      const computerName = rescanWsusBtn.dataset.rescanWsusNow;
-      // CSS.escape, not direct interpolation - a computer name is reported
-      // by the fleet itself (a compromised endpoint is attacker-influenced
-      // input, not necessarily quote-free), same reasoning as the
-      // CSS.escape(host)/CSS.escape(rowKey) call sites elsewhere in this
-      // same handler. An unescaped quote in the selector throws a
-      // synchronous, uncaught SyntaxError that aborts this whole handler
-      // before fetch() even runs - permanently breaking this one action
-      // for that one machine with nothing shown to the admin.
-      const statusEl = document.querySelector(`[data-rescan-wsus-now-status="${CSS.escape(computerName)}"]`);
-      rescanWsusBtn.disabled = true;
-      fetch(`/api/v1/windows-updates/rescan-now?computerName=${encodeURIComponent(computerName)}`, { method: 'POST' })
-        .then(res => {
-          if (!res.ok) throw new Error(`HTTP ${res.status}`);
-          if (statusEl) statusEl.textContent = 'Rescan requested - will run on this client\'s next check-in.';
-        })
-        .catch(() => {
-          if (statusEl) statusEl.textContent = 'Request failed - try again.';
-        })
-        .finally(() => {
-          rescanWsusBtn.disabled = false;
-        });
-      return;
-    }
+    {}
 
-    const installWindowsUpdatesBtn = e.target.closest('[data-install-windows-updates-now]');
-    if (installWindowsUpdatesBtn) {
-      const computerName = installWindowsUpdatesBtn.dataset.installWindowsUpdatesNow;
-      const statusEl = document.querySelector(`[data-install-windows-updates-now-status="${CSS.escape(computerName)}"]`);
-      installWindowsUpdatesBtn.disabled = true;
-      fetch(`/api/v1/clients/install-windows-updates-now?computerName=${encodeURIComponent(computerName)}`, { method: 'POST' })
-        .then(res => {
-          if (!res.ok) throw new Error(`HTTP ${res.status}`);
-          if (statusEl) statusEl.textContent = 'Install requested - will run on this client\'s next contact.';
-        })
-        .catch(() => {
-          if (statusEl) statusEl.textContent = 'Request failed - try again.';
-        })
-        .finally(() => {
-          installWindowsUpdatesBtn.disabled = false;
-        });
-      return;
-    }
 
-    const installThirdPartySoftwareBtn = e.target.closest('[data-install-third-party-software-now]');
-    if (installThirdPartySoftwareBtn) {
-      const computerName = installThirdPartySoftwareBtn.dataset.installThirdPartySoftwareNow;
-      const statusEl = document.querySelector(`[data-install-third-party-software-now-status="${CSS.escape(computerName)}"]`);
-      installThirdPartySoftwareBtn.disabled = true;
-      fetch(`/api/v1/clients/install-third-party-software-now?computerName=${encodeURIComponent(computerName)}`, { method: 'POST' })
-        .then(res => {
-          if (!res.ok) throw new Error(`HTTP ${res.status}`);
-          if (statusEl) statusEl.textContent = 'Install requested - will run on this client\'s next contact.';
-        })
-        .catch(() => {
-          if (statusEl) statusEl.textContent = 'Request failed - try again.';
-        })
-        .finally(() => {
-          installThirdPartySoftwareBtn.disabled = false;
-        });
-      return;
-    }
+    {}
+
+
+    {}
+
+
+    {}
+
+
+    {}
 
     const deleteBtn = e.target.closest('[data-delete-client]');
     if (deleteBtn) {
@@ -7255,11 +4282,8 @@
       return;
     }
 
-    const deleteLinuxBtn = e.target.closest('[data-delete-linux-client]');
-    if (deleteLinuxBtn) {
-      deleteLinuxClient(deleteLinuxBtn.dataset.deleteLinuxClient);
-      return;
-    }
+
+    {}
 
     const osFilterBtn = e.target.closest('[data-os-filter]');
     if (osFilterBtn) {
@@ -7294,26 +4318,21 @@
   byId('settingsSubtabSecurity').addEventListener('click', () => setView('settings', 'security'));
   byId('settingsSubtabCredentials').addEventListener('click', () => setView('settings', 'credentials'));
   byId('settingsSubtabWindows').addEventListener('click', () => setView('settings', 'windows'));
-  byId('settingsSubtabLinux').addEventListener('click', () => setView('settings', 'linux'));
+
   byId('licensesSubtabCatalog').addEventListener('click', () => setView('licenses', 'catalog'));
   byId('licensesSubtabSources').addEventListener('click', () => setView('licenses', 'sources'));
   byId('licensesSubtabKeys').addEventListener('click', () => setView('licenses', 'keys'));
   byId('systemLogsSubtabIngestion').addEventListener('click', () => setView('systemLogs', 'ingestion'));
   byId('systemLogsSubtabDebug').addEventListener('click', () => setView('systemLogs', 'debug'));
-  byId('taskHistoryTab').addEventListener('click', () => setView('taskHistory', 'software'));
-  byId('taskHistorySubtabSoftware').addEventListener('click', () => setView('taskHistory', 'software'));
+  byId('taskHistoryTab').addEventListener('click', () => setView('taskHistory', 'agentPush'));
   byId('taskHistorySubtabAgentPush').addEventListener('click', () => setView('taskHistory', 'agentPush'));
-  byId('taskHistorySubtabWsusDownloads').addEventListener('click', () => setView('taskHistory', 'wsusDownloads'));
+
   byId('debugLogRefreshButton').addEventListener('click', loadDebugLog);
   byId('ingestionRejectionsClearButton').addEventListener('click', clearIngestionRejectionLog);
   byId('debugLogClearButton').addEventListener('click', clearDebugLog);
-  byId('wsusDownloadLogClearButton').addEventListener('click', clearWsusDownloadLog);
-  byId('windowsUpdatesMissingSearch').addEventListener('input', renderWsusMissingSummary);
-  byId('windowsUpdatesMissingSeverityFilter').addEventListener('change', renderWsusMissingSummary);
-  byId('windowsUpdatesMissingMachineFilter').addEventListener('change', renderWsusMissingSummary);
-  byId('windowsUpdatesCatalogSearch').addEventListener('input', renderWindowsUpdates);
+
   byId('installHistoryClearButton').addEventListener('click', clearInstallHistory);
-  byId('softwareJobHistoryClearButton').addEventListener('click', clearSoftwareJobHistory);
+
   byId('settingsTab').addEventListener('click', () => setView('settings', 'server'));
 
   function toggleDropdown(buttonId, menuId, forceClosed) {
@@ -7418,13 +4437,7 @@
   });
   byId('windowsCredsSaveButton').addEventListener('click', saveClientUpdateCredentials);
   byId('windowsCredsClearButton').addEventListener('click', clearClientUpdateCredentials);
-  byId('softwareRepoSaveButton').addEventListener('click', saveSoftwareRepositoryCredentials);
-  byId('softwareRepoClearButton').addEventListener('click', clearSoftwareRepositoryCredentials);
-  byId('outboundProxySaveButton').addEventListener('click', saveOutboundProxySettings);
-  byId('outboundProxyClearButton').addEventListener('click', clearOutboundProxySettings);
-  byId('wsusScheduleMode').addEventListener('change', updateWsusScheduleFieldVisibility);
-  byId('wsusScheduleSaveButton').addEventListener('click', saveWsusDownloadSchedule);
-  byId('wsusDownloadNowButton').addEventListener('click', triggerWsusCabDownloadNow);
+
   byId('updatesPushButton').addEventListener('click', startMergedUpdatesPush);
   byId('updatesSelectAll').addEventListener('change', () => {
     // Only ever toggles the CURRENT page's rows - "select every matching
@@ -7462,15 +4475,13 @@
       } else {
         state.selectedClients.delete(key);
       }
-      updateClientsSelectAllUi();
-      updateClientsBulkActionBar();
+
+
     }
   });
   byId('pkgSaveButton').addEventListener('click', savePackageConfig);
-  byId('linuxPkgSaveButton').addEventListener('click', saveLinuxPackageConfig);
-  byId('linuxPkgDownloadButton').addEventListener('click', () => {
-    window.location.href = '/api/v1/linux-client-package/download';
-  });
+
+
   byId('pkgDownloadButton').addEventListener('click', () => {
     window.location.href = '/api/v1/client-package/download';
   });
@@ -7480,15 +4491,13 @@
   byId('logRetentionSaveButton').addEventListener('click', saveLogRetentionSettings);
   byId('adSettingsSaveButton').addEventListener('click', saveAdSettings);
   byId('windowsInstallDefaultsSaveButton').addEventListener('click', saveWindowsInstallDefaults);
-  byId('windowsUpdateInstallWindowSaveButton').addEventListener('click', saveWindowsUpdateInstallWindow);
-  byId('thirdPartySoftwareInstallWindowSaveButton').addEventListener('click', saveThirdPartySoftwareInstallWindow);
+
+
   byId('windowsSelfUpdateSaveButton').addEventListener('click', saveWindowsSelfUpdate);
-  byId('linuxTargetingSaveButton').addEventListener('click', saveLinuxTargeting);
-  byId('linuxInstallDefaultsSaveButton').addEventListener('click', saveLinuxInstallDefaults);
-  byId('linuxSelfUpdateSaveButton').addEventListener('click', saveLinuxSelfUpdate);
+
   byId('generalAdUseServiceIdentity').addEventListener('change', updateAdIdentityFields);
-  byId('windowsUpdateInstallWindowEnabled').addEventListener('change', updateWindowsUpdateInstallWindowFieldVisibility);
-  byId('thirdPartySoftwareInstallWindowEnabled').addEventListener('change', updateThirdPartySoftwareInstallWindowFieldVisibility);
+
+
   byId('generalAdSyncMode').addEventListener('change', updateAdSyncIntervalField);
   byId('updatesScheduleMode').addEventListener('change', updateScheduleFieldVisibility);
   byId('updatesScheduleSaveButton').addEventListener('click', saveClientUpdateSchedule);
@@ -7498,33 +4507,15 @@
   byId('licenseKeySourceAddButton').addEventListener('click', () => openLicenseKeySourceForm(null));
   byId('licenseKeySourceSaveButton').addEventListener('click', saveLicenseKeySource);
   byId('licenseKeySourceCancelButton').addEventListener('click', closeLicenseKeySourceForm);
-  byId('softwareCatalogTab').addEventListener('click', () => setView('softwareCatalog', 'windowsUpdates-missing'));
-  byId('softwareCatalogSubtabWindowsUpdates').addEventListener('click', () => setView('softwareCatalog', 'windowsUpdates-missing'));
-  byId('softwareCatalogSubtabThirdParty').addEventListener('click', () => setView('softwareCatalog', 'thirdParty'));
-  byId('windowsUpdatesSubtabMissing').addEventListener('click', () => setView('softwareCatalog', 'windowsUpdates-missing'));
-  byId('windowsUpdatesSubtabCatalog').addEventListener('click', () => setView('softwareCatalog', 'windowsUpdates-catalog'));
+
   byId('agentActionsTab').addEventListener('click', () => setView('agentActions', 'actions'));
   byId('agentActionsSubtabActions').addEventListener('click', () => setView('agentActions', 'actions'));
   byId('agentActionsSubtabPush').addEventListener('click', () => setView('agentActions', 'push'));
   byId('agentActionsSubtabPackage').addEventListener('click', () => setView('agentActions', 'package'));
-  byId('windowsUpdateAddButton').addEventListener('click', () => openWindowsUpdateForm(null));
-  byId('windowsUpdateSaveButton').addEventListener('click', saveWindowsUpdate);
-  byId('windowsUpdateCancelButton').addEventListener('click', closeWindowsUpdateForm);
-  byId('windowsUpdateScanButton').addEventListener('click', refreshWindowsUpdateScan);
-  byId('windowsUpdateAutoCreateSaveButton').addEventListener('click', saveWindowsUpdateAutoCreateSetting);
-  byId('windowsUpdateTargetMode').addEventListener('change', () => {
-    const mode = byId('windowsUpdateTargetMode').value;
-    byId('windowsUpdateTargetsField').classList.toggle('hidden', mode !== 'static');
-    byId('windowsUpdateKbIdField').classList.toggle('hidden', mode !== 'missingKb');
-    byId('windowsUpdateExcludedComputersField').classList.toggle('hidden', mode !== 'missingKb');
-  });
-  byId('thirdPartySoftwareAddButton').addEventListener('click', () => openThirdPartySoftwareForm(null));
-  byId('thirdPartySoftwareSaveButton').addEventListener('click', saveThirdPartySoftware);
-  byId('thirdPartySoftwareCancelButton').addEventListener('click', closeThirdPartySoftwareForm);
-  byId('thirdPartySoftwareScanButton').addEventListener('click', refreshThirdPartySoftwareScan);
+
   byId('systemLogsTab').addEventListener('click', () => setView('systemLogs', 'ingestion'));
-  byId('linuxServicesTab').addEventListener('click', () => setView('linuxServices'));
-  byId('exportLinuxServicesBtn').addEventListener('click', exportLinuxServices);
+
+
   byId('exportLicensesBtn').addEventListener('click', exportLicenses);
   byId('licenseAddButton').addEventListener('click', () => openLicenseForm(null));
   byId('licenseSaveButton').addEventListener('click', saveLicense);
@@ -7546,10 +4537,7 @@
   byId('loginLockoutSaveButton').addEventListener('click', saveLoginLockoutSettings);
   byId('ingestionTokenRegenerateButton').addEventListener('click', regenerateIngestionToken);
   byId('enrollmentTokenRegenerateButton').addEventListener('click', regenerateEnrollmentToken);
-  byId('linuxCredsSaveButton').addEventListener('click', saveLinuxUpdateCredentials);
-  byId('linuxCredsClearButton').addEventListener('click', clearLinuxUpdateCredentials);
-  byId('linuxSshKeyUploadButton').addEventListener('click', uploadLinuxSshKey);
-  byId('linuxSshKeyDeleteButton').addEventListener('click', deleteLinuxSshKey);
+
   byId('themeToggle').addEventListener('click', toggleTheme);
   byId('logoutButton').addEventListener('click', handleLogout);
   byId('logoutReloadButton').addEventListener('click', () => window.location.reload());
@@ -7557,7 +4545,7 @@
   if (state.view === 'agentActions') loadAgentActionsSubviewData(state.subview);
   if (state.view === 'settings') loadSettingsSubviewData(state.subview);
   if (state.view === 'licenses') loadLicensesSubviewData(state.subview);
-  if (state.view === 'softwareCatalog') loadSoftwareCatalogSubviewData(state.subview);
+  {}
   if (state.view === 'systemLogs') loadSystemLogsSubviewData(state.subview);
   if (state.view === 'taskHistory') loadTaskHistorySubviewData(state.subview);
   updateInstallFieldVisibility();
@@ -7573,7 +4561,7 @@
   // whether the admin has visited Licenses this session, including when
   // a reloaded/bookmarked URL lands directly on the Software view.
   loadLicenses();
-  updateLinuxUpdatesAuthModeFieldsUi();
+
   updateUpdatesCredentialFieldVisibility();
   updateUpdatesSelectionState();
 

@@ -48,11 +48,6 @@ function Test-IsSharedServerRoot {
     return Test-Path -LiteralPath (Join-Path -Path $SharedRoot -ChildPath 'server-config.json')
 }
 
-# Depth/shape check for the recursive delete below: $InstallPath must resolve
-# (after collapsing any ..\.\ segments via GetFullPath) to a real subdirectory
-# under %ProgramData%\WindowsInventoryLite\, not just any path that happens to
-# exist - the Windows-path-shaped twin of the /opt/ allowlist already applied
-# to the Linux-side scripts.
 function Test-IsUnderAllowedInstallRoot {
     param([string]$Path)
     $allowedRoot = [System.IO.Path]::GetFullPath((Join-Path -Path $env:ProgramData -ChildPath 'WindowsInventoryLite')).TrimEnd('\')

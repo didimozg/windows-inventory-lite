@@ -20,7 +20,7 @@ namespace WindowsInventoryLite
                 settings.AdDescriptionSyncEnabled = false;
                 InventoryServer server = new InventoryServer(settings);
                 string path = Path.Combine(directory, "RACE-PC.json");
-                WriteReportAtomically(path, "{\"computerName\":\"RACE-PC\",\"adDescription\":\"old\",\"wsusScannedCabHash\":\"old\"}");
+                WriteReportAtomically(path, "{\"computerName\":\"RACE-PC\",\"adDescription\":\"old\"}");
                 RequestContext request = new RequestContext();
                 request.Headers = new Dictionary<string, string>();
                 request.Headers["x-inventory-token"] = "race-test-token";
@@ -41,13 +41,13 @@ namespace WindowsInventoryLite
                         if ((worker.ThreadState & ThreadState.WaitSleepJoin) != 0) { blocked = true; break; }
                         Thread.Sleep(1);
                     }
-                    WriteReportAtomically(path, "{\"computerName\":\"RACE-PC\",\"adDescription\":\"new\",\"wsusScannedCabHash\":\"new\",\"hasUsbStorage\":true}");
+                    WriteReportAtomically(path, "{\"computerName\":\"RACE-PC\",\"adDescription\":\"new\",\"hasUsbStorage\":true}");
                 }
                 if (!worker.Join(5000)) return "Ingestion did not finish after releasing the report lock.";
                 if (!blocked) return "Ingestion did not reach the contested report lock.";
                 if (failure != null) return failure.Message;
                 Dictionary<string, object> saved = ReadReportSnapshot(path);
-                if (GetStringValue(saved, "adDescription") != "new" || GetStringValue(saved, "wsusScannedCabHash") != "new" || !Convert.ToBoolean(saved["hasUsbStorage"]))
+                if (GetStringValue(saved, "adDescription") != "new" || !Convert.ToBoolean(saved["hasUsbStorage"]))
                     return "A stale inventory snapshot overwrote current server-owned fields.";
                 return null;
             }
@@ -81,21 +81,6 @@ namespace WindowsInventoryLite
             return null;
         }
 
-        private static string TestCabRedirectValidation()
-        {
-            Uri start = new Uri("https://go.microsoft.com/fwlink/?LinkID=74689");
-            string allowed = "https://catalog.s.download.windowsupdate.com/microsoftupdate/v6/wsusscan/wsusscn2.cab";
-            if (ResolveCabRedirect(start, allowed, 0).AbsoluteUri != allowed) return "Microsoft redirect rejected.";
-            foreach (string target in new string[] { "http://download.windowsupdate.com/a", "https://evil.example/a", "https://download.windowsupdate.com:444/a", "https://user@download.windowsupdate.com/a", null })
-            {
-                try { ResolveCabRedirect(start, target, 0); }
-                catch (InvalidOperationException) { continue; }
-                return "Unsafe redirect accepted.";
-            }
-            try { ResolveCabRedirect(start, allowed, 5); }
-            catch (InvalidOperationException) { return null; }
-            return "Redirect limit was ignored.";
-        }
 
         private static string TestInventoryShapeValidation()
         {

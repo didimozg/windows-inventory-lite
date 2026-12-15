@@ -538,7 +538,7 @@ function ConvertFrom-ClientBinPath {
     # other's value. Without this, a wizard-driven upgrade would silently
     # drop a customized software-check interval back to the default.
     if ($BinPath -match '--software-check-interval-hours\s+(\d+)') {
-        $params['SoftwareCheckIntervalHours'] = [int]$Matches[1]
+
     }
 
     if ($BinPath -match '^"((?:[^"\\]|\\.)*)"') {
@@ -619,7 +619,7 @@ $installClientQuestions = @(
     @{ Name = 'ServerSharePath'; Prompt = 'Server share path for client updates (leave blank to skip)'; Type = 'String'; Mandatory = $false }
     @{ Name = 'Token'; Prompt = 'Inventory ingestion token (leave blank if the server has none configured)'; Type = 'SecureString'; Mandatory = $false }
     @{ Name = 'IntervalHours'; Prompt = 'Collection interval in hours'; Type = 'Int'; Default = '6'; Mandatory = $false }
-    @{ Name = 'SoftwareCheckIntervalHours'; Prompt = 'Software distribution check interval in hours'; Type = 'Int'; Default = '6'; Mandatory = $false }
+
     @{ Name = 'InstallPath'; Prompt = 'Client install path (leave blank for default)'; Type = 'String'; Mandatory = $false }
     @{ Name = 'NoRun'; Prompt = 'Skip starting the service immediately after install'; Type = 'Switch' }
 
@@ -681,7 +681,7 @@ $installClientWinRMQuestions = @(
     @{ Name = 'ServerUrl'; Prompt = 'Server URL (e.g. https://server.domain.local/api/v1/inventory)'; Type = 'String'; Mandatory = $true }
     @{ Name = 'Token'; Prompt = 'Inventory ingestion token (leave blank if the server has none configured)'; Type = 'SecureString'; Mandatory = $false }
     @{ Name = 'IntervalHours'; Prompt = 'Collection interval in hours'; Type = 'Int'; Default = '6'; Mandatory = $false }
-    @{ Name = 'SoftwareCheckIntervalHours'; Prompt = 'Software-distribution job poll interval in hours'; Type = 'Int'; Default = '6'; Mandatory = $false }
+
     @{ Name = 'CredentialUsername'; Prompt = 'Credential username (leave blank to use current user context)'; Type = 'String'; Mandatory = $false }
     @{ Name = 'CredentialPassword'; Prompt = 'Credential password (leave blank to use current user context)'; Type = 'SecureString'; Mandatory = $false; BindAsSecureString = $true }
     @{ Name = 'AddToTrustedHosts'; Prompt = 'Add target computers to WinRM TrustedHosts (needed for non-domain-joined or workgroup targets)'; Type = 'Switch' }

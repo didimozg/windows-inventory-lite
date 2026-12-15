@@ -73,7 +73,7 @@ namespace WindowsInventoryLite
         private static bool ValidateInventoryShape(Dictionary<string, object> report, out string error)
         {
             error = null;
-            string[] arraysOfObjects = { "software", "services", "ramModules", "disks", "licenses", "wsusMissingUpdates" };
+            string[] arraysOfObjects = { "software", "ramModules", "disks", "licenses" };
             foreach (string field in arraysOfObjects)
             {
                 if (!report.ContainsKey(field) || report[field] == null) continue;
@@ -113,7 +113,7 @@ namespace WindowsInventoryLite
                     return false;
                 }
             }
-            foreach (string field in new string[] { "hasUsbStorage", "wuServiceUnavailable" })
+            foreach (string field in new string[] { "hasUsbStorage" })
             {
                 if (report.ContainsKey(field) && report[field] != null && !(report[field] is bool))
                 {

@@ -1000,13 +1000,7 @@ tr.stale td {
   border-radius: 8px;
 }
 
-/* .install-panel has only margin-bottom, fine everywhere it was already
-   used - a .view-toolbar (own margin-bottom) or a heading sits above it in
-   every pre-existing case. The Windows Updates / Third-Party Software
-   discovery tables put a bordered .install-panel form directly after a
-   .table-wrap (no margin of its own) for the first time, so the two sat
-   flush against each other with no gap. Matches .install-panel's own
-   margin-bottom value for visual symmetry. */
+
 .table-wrap + .install-panel {
   margin-top: 18px;
 }
@@ -1178,35 +1172,7 @@ input[type="number"] {
   */
 }
 
-/* Action/Server URL/WinRM user/password used to be four independent
-   .install-grid items individually placed across rows 1-2 (the same rows
-   .install-targets-field spans) - each one negotiating its own row's
-   auto-sized height against Targets' much taller content left them
-   inconsistently distributed between row 1 and row 2 depending on which
-   fields were visible (e.g. hiding Server URL in Uninstall mode changed
-   how the leftover height split between the two rows, bunching WinRM
-   user/password at different heights between Install and Uninstall).
-   Bundling all fields into one nested grid, placed as a single item
-   spanning the same grid-row: 1 / span 2, means the outer grid only ever
-   compares ONE height (this whole block's) against Targets' - never a
-   per-row tug-of-war between independent items.
 
-   Both .install-right-fields (Windows) and .linux-install-right-fields
-   (Linux) flow their children naturally in DOM order (2 columns, no
-   per-field position class) rather than assigning each field a fixed
-   grid-column/grid-row. Windows used to do the latter - a rigid 5-cell
-   grid sized for exactly Action/Server URL/WinRM user/WinRM password +
-   2 checkbox rows + submit - until adding one more field (Ingestion
-   token) had nowhere to go and landed in an unstyled implicit row below
-   the submit button. Linux hit the identical problem earlier for a
-   different reason (it has 9 fields, not 4, so several landed in the
-   SAME cell and rendered as overlapping text/inputs - a real bug live-
-   reported by a user, invisible to every prior DOM-state check in this
-   project's own testing since the elements were all correctly present
-   and toggled, just visually stacked). Natural flow fixes both: a field
-   just takes the next of 2 columns in DOM order, so it can't collide or
-   get orphaned regardless of field count, and a .hidden field is removed
-   from grid flow entirely, leaving no gap. */
 .install-right-fields {
   grid-column: 3 / span 2;
   grid-row: 1 / span 2;
@@ -1223,11 +1189,7 @@ input[type="number"] {
   margin-top: 8px;
 }
 
-/* WinRM and SSH credential source stacked in one column, each with its
-   own Manual-mode fields directly beneath it - fixes them landing in
-   whichever of the parent grid's two auto-flow cells happened to be next
-   in DOM order, which shifted unpredictably every time a conditional
-   field (Manual username/password) appeared or disappeared. */
+
 .install-credentials-column,
 .install-settings-column {
   display: flex;
@@ -1431,23 +1393,11 @@ pre {
   white-space: nowrap;
 }
 
-.trust-host-key-button {
-  margin-top: 6px;
-}
 
-.trust-host-key-manual {
-  display: inline-flex;
-  gap: var(--space-sm);
-  align-items: center;
-  margin-top: 6px;
-}
 
-.trust-fingerprint-input {
-  font: inherit;
-  font-size: var(--font-size-xs);
-  padding: 2px 6px;
-  width: 220px;
-}
+
+
+
 
 tr.usb-row td {
   background: var(--usb-row-bg);
@@ -1615,11 +1565,7 @@ th.sort-desc::after {
   margin-bottom: 8px;
 }
 
-/* A toolbar-embedded search box (Windows updates catalog) sits at the
-   start, buttons stay right-aligned via the toolbar's own flex-end - the
-   shared input { width: 100% } rule would otherwise fight the buttons for
-   space, same class of override .missing-updates-filters select already
-   needs. */
+
 .windows-update-catalog-search {
   width: auto;
   min-width: 220px;
@@ -1663,29 +1609,6 @@ th.sort-desc::after {
   color: var(--accent);
 }
 
-/* Rescan WSUS now / Install Windows updates now / Install third-party
-   software now: all three reuse .export-button's sizing/border/hover
-   treatment, but that class assumes a standalone toolbar context with no
-   preceding inline text - sitting inline after a client's <h2> heading text
-   (and, for the two Install buttons, after the previous button's own status
-   span) needs its own left margin and baseline alignment, which
-   .export-button alone doesn't provide. */
-.rescan-wsus-now-button,
-.install-windows-updates-now-button,
-.install-third-party-software-now-button {
-  margin-left: var(--space-md);
-  vertical-align: middle;
-}
-
-.rescan-wsus-now-status,
-.install-windows-updates-now-status,
-.install-third-party-software-now-status {
-  margin-left: var(--space-sm);
-  color: var(--muted);
-  font-size: var(--font-size-sm);
-  vertical-align: middle;
-}
-
 /* Clients table bulk-select bar (Task 4) - hidden via the shared .hidden
    utility until state.selectedClients has at least one entry
    (updateClientsBulkActionBar). Sits between .view-toolbar and .table-wrap;
@@ -1703,12 +1626,7 @@ th.sort-desc::after {
 /* Each status class's own margin-left above assumes it sits inline right
    after a button with no layout gap of its own (the per-row cases above).
    Inside this bar's flex row, .bulk-action-bar's gap already spaces every
-   child evenly, so the unscoped margin-left would double up the gap before
-   each status span - override it back to 0 here for all three bulk status
-   spans. */
-.bulk-action-bar .rescan-wsus-now-status,
-.bulk-action-bar .install-windows-updates-now-status,
-.bulk-action-bar .install-third-party-software-now-status {
+   child evenly{
   margin-left: 0;
 }
 
@@ -1830,66 +1748,18 @@ th.sort-desc::after {
   margin-bottom: var(--space-md);
 }
 
-/* Linux Client updates' per-push credential override fields (L15) - same
-   .pkg-token-field/.check-label root cause as .token-value-field above:
-   outside a .pkg-grid ancestor, nothing sets display:grid on these labels. */
-.linux-updates-credential-field {
-  display: grid;
-  gap: var(--space-sm);
-  margin-bottom: var(--space-md);
-  color: var(--muted);
-  font-size: var(--font-size-sm);
-  max-width: 420px;
-}
 
-/* The two "Trust new host keys"/"I understand..." checkboxes right below
-   the credential fields above share the exact same root cause but were
-   missed when .linux-updates-credential-field was added: .check-label's
-   own min-height/grid-template-columns/align-items (styles.css, further
-   down) never apply without something setting display:grid first, same
-   as .ingestion-require-token-field's fix elsewhere on this page. */
-.linux-updates-trust-field {
-  display: grid;
-  margin-bottom: var(--space-md);
-}
-
-/* Client self-update toggles (Settings > Windows / Settings > Linux) sit
-   directly in their own .settings-block, not inside a .pkg-grid - same
-   .check-label display:grid root cause as .ingestion-require-token-field/
-   .linux-updates-trust-field above. No margin-bottom needed here (unlike
-   those two): the .cert-hint immediately below each of these already
-   supplies its own margin-top (12px). Two identical-body classes, one per
-   platform, matching this file's own convention of one modifier class per
-   named settings block (see .windows-defaults-grid/.linux-defaults-grid). */
-.windows-self-update-field,
-.linux-self-update-field {
+.windows-self-update-field{
   display: grid;
 }
 
-/* Software install window's enable checkbox - same orphan .check-label
-   root cause as .windows-self-update-field/.linux-self-update-field
-   above (sits directly in its own .settings-block, not inside a
-   .pkg-grid, so .check-label's own grid-template-columns/align-items
-   never apply without display:grid here). Unlike those two, a
-   margin-bottom is needed: what follows this checkbox is the
-   .windows-defaults-grid fields group, not a .cert-hint - and
-   .pkg-grid carries no margin-top of its own (same reasoning as
-   .ingestion-require-token-field above, which needs the same fix for
-   the same "grid directly below a checkbox" reason). */
+
 .software-install-window-toggle-field {
   display: grid;
   margin-bottom: var(--space-md);
 }
 
-/* Windows Updates catalog page's auto-create toggle - same orphan
-   .check-label root cause as .windows-self-update-field/
-   .linux-self-update-field above (sits directly in its own
-   .settings-block, not inside a .pkg-grid, so .check-label's own
-   grid-template-columns/align-items never apply without display:grid
-   here). Explicit margin-bottom matching .cert-hint's own margin-top
-   (12px) - this checkbox is no longer immediately adjacent to that
-   hint now that the Critical-only checkbox sits between them, so it
-   can no longer rely on the hint's margin-top for its own spacing. */
+
 .windows-update-auto-create-field {
   display: grid;
   margin-bottom: 12px;
@@ -1909,28 +1779,9 @@ th.sort-desc::after {
   align-items: end;
 }
 
-/* Neither .pkg-grid nor .pkg-buttons carries its own margin on the side
-   that faces the other, so a form whose Save button follows its field
-   grid directly - nothing in between - got zero gap there (reported live
-   on Settings > Linux's "Linux client targeting" card). Where a
-   .cert-hint paragraph sits between them it already supplies this gap via
-   its own margin-bottom, and where .pkg-buttons is nested INSIDE a
-   .pkg-grid as a grid item instead of following it, the grid's own gap
-   covers it - this sibling-only selector leaves both of those alone and
-   fixes just the bare adjacency. Same value as .cert-hint's
-   margin-bottom, so the gap reads the same regardless of which element
-   supplies it. */
+
 .pkg-grid + .pkg-buttons {
   margin-top: var(--space-md);
-}
-
-/* SSH key's file picker is the only field in its row (Upload/Delete are
-   the row's other grid item), so it fell into .pkg-grid's first column -
-   sized as a 2fr share meant for a URL field, not a "Choose File" button
-   plus filename. Reported live at 957px wide on a 1920px screen for what
-   never needs more than a few hundred pixels. */
-.pkg-grid-ssh-key {
-  grid-template-columns: minmax(240px, 420px) auto;
 }
 
 /* The Client Package grid has one more field (Server URL, Package share
@@ -1951,22 +1802,6 @@ th.sort-desc::after {
   grid-template-columns: minmax(220px, 1.4fr) minmax(140px, 1fr) 110px auto;
 }
 
-/* Linux package keeps one more field than Windows package (Status check
-   interval, added alongside L1's dual-cadence status pinging). Dropped to
-   4 columns (was 6) when the Ingestion token field (same reasoning as
-   .pkg-grid-package above) and the Install path field (hardcoded on the
-   server side regardless of what this form ever sent - kept as fixed
-   behavior, not made configurable; see the reference text in index.html
-   instead) were both removed. A dedicated modifier, not a change to
-   .pkg-grid-package itself, so Windows package's own layout is untouched -
-   the two forms' remaining fields differ in kind (Linux: one URL field
-   plus two interval fields; Windows: two URL-ish fields plus one interval
-   field), so they don't share a track-width profile even at the same
-   column count. */
-.pkg-grid-linux-package {
-  grid-template-columns: minmax(220px, 1.4fr) 110px 110px auto;
-}
-
 .pkg-grid label {
   display: grid;
   gap: var(--space-sm);
@@ -1981,21 +1816,7 @@ th.sort-desc::after {
   align-items: end;
 }
 
-/* Most .pkg-buttons sit at the END of their form (Save/Upload/Download),
-   so they never need bottom spacing of their own. A few places still have
-   a .pkg-buttons block sitting BEFORE the next block instead of at the
-   end of its own: the Certificate view's Delete button (before the
-   certificate file field), History & Logs > System Logs' Debug Refresh button row
-   (before the <pre> log content block), and Settings > Server's Enrollment
-   Token Regenerate button (before the per-machine token .table-wrap, with
-   only a .pkg-message - hidden by default, so it contributes no space of
-   its own - in between) - without a gap, all three read as belonging to
-   the wrong section. Settings > Linux and Settings > Windows used to need
-   this override too, for a page-level Save button sitting before the
-   separate Linux/Windows Client update credentials block - both pages now
-   give every settings block its own Save button inside that block
-   instead, so the button is never followed by an unrelated block anymore
-   and neither selector belongs here any longer. */
+
 #certificateView > .pkg-buttons,
 #debugLogView > .pkg-buttons,
 #enrollmentTokenButtons {
@@ -2100,45 +1921,6 @@ th.sort-desc::after {
 .client-update-grid {
   grid-template-columns: minmax(200px, 420px) minmax(200px, 420px) auto;
 }
-
-/* "Linux Client update credentials" gained a 4th field (Global mode
-   priority - a two-option dropdown, not a text field needing 420px) -
-   .client-update-grid's plain 3-column template left it filling the
-   entire trailing auto track (measured live at 945px wide on a 1920px
-   screen), pushing Save/"Delete saved credentials" onto their own row
-   below the username field. A dedicated modifier, not a change to
-   .client-update-grid itself, so the other users of that class (all
-   ≤3 fields) stay unaffected. */
-.linux-update-credentials-grid {
-  grid-template-columns: minmax(200px, 420px) minmax(200px, 420px) minmax(160px, 220px) auto;
-}
-
-/* Outbound proxy (Host/Port/Username/Password) and Software repository
-   (Path/Username/Password/Scan interval) each have 4 real fields - one
-   more than the base .client-update-grid's 3-column (2 fields + a
-   trailing button track) template accounts for. With 5 grid items (4
-   fields + the .pkg-buttons div) auto-placed into only 3 explicit
-   columns, the 4th field spilled into row 1's button track and the 5th
-   (button row) ended up sharing row 2 with the field that wrapped there
-   instead of getting its own row - reported live for Outbound proxy
-   (Username fell in next to Host/Port, Password landed next to Save/
-   Clear instead of grouped with Username). Dropping to 2 equal columns
-   makes the 4 fields wrap 2-per-row as intended (Host+Port, then
-   Username+Password / Path+Username, then Password+Interval); forcing
-   .pkg-buttons to span both tracks puts Save/Clear on their own row
-   below, matching every other .client-update-grid block that ends with
-   an unshared button row. input[type="number"]'s own 120px max-width
-   cap (see above) keeps Port/Scan-interval from stretching to fill the
-   wider 420px track. Two separate classes with an identical body,
-   matching this file's own convention of one modifier per named
-   settings block (see .windows-defaults-grid/.linux-defaults-grid) -
-   keeps each block free to diverge later without an unrelated rename. */
-.outbound-proxy-grid {
-  grid-template-columns: minmax(200px, 420px) minmax(200px, 420px);
-}
-.outbound-proxy-grid > .pkg-buttons {
-  grid-column: 1 / -1;
-}
 .software-repo-grid {
   grid-template-columns: minmax(200px, 420px) minmax(200px, 420px);
 }
@@ -2146,23 +1928,7 @@ th.sort-desc::after {
   grid-column: 1 / -1;
 }
 
-/* Operations > Agent Actions > Push & Schedule's WinRM/SSH credentials
-   blocks: the credential-source dropdown is a mode selector, not a
-   credential value, so it gets its own full-width row; username and
-   password (when "Manual credentials" reveals them) sit side by side
-   below it in two equal columns instead of either both cramming into
-   one 3-across row (overflowed once already - see the .updates-top-row
-   comment above on why WinRM/SSH were pulled out of a shared row
-   entirely) or stacking one-per-row with mismatched widths (the
-   original complaint this fixes - username and password now share the
-   same minmax(200px, 420px) track, so they're always equal width).
-   Reuses the same 2-column track as .outbound-proxy-grid/
-   .software-repo-grid. margin-bottom replaces the per-field one
-   .linux-updates-credential-field used to supply on its own (SSH's two
-   "Trust new host keys"/"I understand..." checkboxes sit directly below
-   this grid as plain .settings-block children, not inside it, and
-   neither they nor .pkg-grid itself carry their own top-side spacing -
-   see .linux-updates-trust-field's own comment). */
+
 .credential-manual-grid {
   grid-template-columns: minmax(200px, 420px) minmax(200px, 420px);
   margin-bottom: var(--space-md);
@@ -2187,27 +1953,7 @@ th.sort-desc::after {
   max-width: 420px;
 }
 
-/* Settings > Linux's "Install defaults" sits inside .updates-top-row next
-   to "Linux client targeting" (Task 2), where each column is as narrow as
-   280px - .general-grid's minmax(180px,1fr)/minmax(280px,2fr) tracks alone
-   demand ~460px+ and overflow that column (the sibling "Linux Client
-   update credentials" block hit the same problem with .client-update-grid,
-   which is why it was pulled out of this row entirely instead). Same
-   narrow single-column treatment as .ad-identity-panel/
-   .client-update-schedule-panel above fixes it here without a fixed
-   grid-column/grid-row placement. */
-.linux-defaults-grid {
-  grid-template-columns: 1fr;
-  max-width: 420px;
-}
 
-/* Same shape as .linux-defaults-grid above (two plain number fields,
-   nothing that needs a wide/asymmetric column) - a dedicated class
-   rather than reusing .linux-defaults-grid directly, matching this
-   file's own convention of one modifier class per named settings block
-   even when the CSS body is identical (see .ad-sync-panel/
-   .ad-identity-panel for the same pattern) - keeps this block free to
-   diverge later without an unrelated rename. */
 .windows-defaults-grid {
   grid-template-columns: 1fr;
   max-width: 420px;
@@ -2222,29 +1968,14 @@ th.sort-desc::after {
   border-bottom: 1px solid var(--divider-strong, var(--line));
 }
 
-/* Settings > Credentials: "Windows Client update credentials" reads as one
-   block with "Software repository" right under it, and likewise "Linux
-   Client update credentials" with "SSH key" - each pair stays two
-   independently-saved .settings-block sections (different Save buttons,
-   different endpoints), this only drops the divider line/gap between the
-   FIRST block of each pair and the one after it, closing the visual seam
-   without touching either save action. */
+
 .credentials-merge-top {
   padding-bottom: 0;
   margin-bottom: var(--space-lg);
   border-bottom: none;
 }
 
-/* Applied alongside .settings-block (class="settings-block settings-card")
-   on every Save-button block in Settings > Server/Windows/Linux, turning
-   each one into its own card-glow card instead of a divider-separated
-   sub-section of one big shared card - matching how "Connection status"
-   already looks next to Server settings. Deliberately a second class
-   applied explicitly per-block in HTML, not an id-scoped compound
-   selector keyed to the parent section - less fragile if a block is ever
-   added or moved between tabs later. Settings > Security and Settings >
-   Credentials keep the plain .settings-block divider look; out of scope
-   for this change. */
+
 .settings-card {
   padding-bottom: var(--space-lg);
   padding-top: var(--space-lg);
@@ -2257,39 +1988,14 @@ th.sort-desc::after {
   border-bottom: none;
 }
 
-/* Authentication/Linux client targeting/Schedule (Linux Client updates), or
-   Linux client targeting/Install defaults (Settings > Linux) side by side
-   instead of stacked - each is a narrow, max-420px block, so they fit one
-   row on any normal desktop width without crowding. Wraps to stacked
-   automatically on a narrow viewport via flex-wrap, no separate breakpoint
-   needed. The row-dividing border moves to the wrapper; the children lose
-   their own (which would otherwise draw a divider under each column
-   instead of under the row).
-   Windows Client updates' WinRM credentials block used to pair with
-   Schedule here too, but it uses .client-update-grid (a wide 2-field +
-   button-row layout, not a narrow single-column one) - reported live as
-   overlapping/overflowing its half-width column, same failure the
-   analogous "Linux Client update credentials" block (Settings > Linux)
-   already hit and was fixed for by moving it out of a row entirely. WinRM
-   credentials got the same fix then. It now pairs with SSH credentials
-   instead, in its own wider row (.updates-credentials-row below, same
-   wide grid shape on both sides so neither overflows). */
+
 .updates-top-row {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-lg);
   margin-bottom: 18px;
   padding-bottom: var(--space-lg);
-  /* This wrapper carries the section divider for its one remaining user,
-     Push & Schedule's Windows schedule / Linux schedule / Linux client
-     targeting row - .settings-block below sets border-bottom: none once
-     nested here - so it needs the same --divider-strong contrast fix as
-     .settings-block/.subtab-strip themselves (see the dark-mode
-     --divider-strong comment), not the plain --line every other border on
-     the page uses. Settings > Linux used to be a second user of this
-     class; its two blocks were pulled out into standalone full-width
-     .settings-card blocks to fix an asymmetric-height spacing bug (see
-     docs/superpowers/specs/2026-10-06-settings-cards-regroup-design.md). */
+
   border-bottom: 1px solid var(--divider-strong, var(--line));
 }
 
@@ -2301,14 +2007,7 @@ th.sort-desc::after {
   padding-bottom: 0;
 }
 
-/* WinRM credentials and SSH credentials each hold .credential-manual-grid -
-   two minmax(200px, 420px) tracks side by side, ~416px minimum - too wide
-   for the 280px column above (that mismatch is exactly why WinRM used to
-   get pulled out of a shared row entirely, see the comment on
-   .updates-top-row itself). Reuses .updates-top-row for the flex/divider/
-   spacing mechanics but overrides the child basis wide enough for that
-   grid, so this pair can share a row with each other without the old
-   overflow. */
+
 .updates-top-row.updates-credentials-row .settings-block {
   flex: 1 1 460px;
   min-width: 460px;

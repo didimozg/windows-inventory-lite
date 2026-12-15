@@ -1,33 +1,17 @@
 # HTTP route inventory
 
-## Route inventory
+Server 2.0.0, Windows inventory branch. Prefix entries include parameterized handlers.
 
-Checked against the dispatch chain for server 1.0.10. Prefix rows include parameterized routes whose validation is documented in the corresponding handler sections.
-
-| Method | Route or dispatch prefix |
+| Method | Route or parameterized prefix |
 |---|---|
 | POST | `/api/v1/inventory` |
-| POST | `/api/v1/linux/inventory` |
-| POST | `/api/v1/linux/inventory/service-status` |
-| GET | `/api/v1/client/windows-update-jobs` |
-| GET | `/api/v1/client/third-party-software-jobs` |
-| GET | `/api/v1/client/software-download` |
-| POST | `/api/v1/client/software-jobs/start` |
-| POST | `/api/v1/client/software-jobs/results` |
-| POST | `/api/v1/client/wsus-scan-results` |
-| GET | `/api/v1/client/software-repository-connection` |
 | POST | `/api/v1/client/enroll` |
 | GET | `/api/v1/client-package/update-download` |
-| GET | `/api/v1/linux-client-package/update-download` |
-| GET | `/api/v1/client/wsus-cab-download` |
 | POST | `/api/v1/server/login` |
 | GET | `/api/v1/clients` |
 | GET | `/api/v1/clients/` |
 | DELETE | `/api/v1/clients/` |
 | PUT | `/api/v1/clients/` |
-| GET | `/api/v1/linux/clients` |
-| DELETE | `/api/v1/linux/clients/` |
-| PUT | `/api/v1/linux/clients/` |
 | POST | `/api/v1/client-install` |
 | POST | `/api/v1/client-uninstall` |
 | GET | `/api/v1/client-install` |
@@ -41,18 +25,6 @@ Checked against the dispatch chain for server 1.0.10. Prefix rows include parame
 | GET | `/api/v1/client-package` |
 | POST | `/api/v1/client-package/configure` |
 | GET | `/api/v1/client-package/download` |
-| POST | `/api/v1/linux-client-install/trust-host-key` |
-| GET | `/api/v1/linux-client-updates` |
-| GET | `/api/v1/linux-client-updates/credentials` |
-| POST | `/api/v1/linux-client-updates/credentials` |
-| GET | `/api/v1/linux-client-updates/schedule` |
-| POST | `/api/v1/linux-client-updates/schedule` |
-| GET | `/api/v1/server/linux-ssh-tools-status` |
-| POST | `/api/v1/server/linux-ssh-key` |
-| DELETE | `/api/v1/server/linux-ssh-key` |
-| GET | `/api/v1/linux-client-package` |
-| POST | `/api/v1/linux-client-package/configure` |
-| GET | `/api/v1/linux-client-package/download` |
 | GET | `/api/v1/server/certificate` |
 | POST | `/api/v1/server/certificate` |
 | DELETE | `/api/v1/server/certificate` |
@@ -60,8 +32,6 @@ Checked against the dispatch chain for server 1.0.10. Prefix rows include parame
 | DELETE | `/api/v1/server/certificate/history/` |
 | GET | `/api/v1/server/settings` |
 | POST | `/api/v1/server/settings` |
-| GET | `/api/v1/outbound-proxy` |
-| POST | `/api/v1/outbound-proxy` |
 | GET | `/api/v1/ad/computers` |
 | GET | `/api/v1/server/admin-password` |
 | POST | `/api/v1/server/admin-password` |
@@ -84,28 +54,3 @@ Checked against the dispatch chain for server 1.0.10. Prefix rows include parame
 | POST | `/api/v1/license-key-sources` |
 | PUT | `/api/v1/license-key-sources/` |
 | DELETE | `/api/v1/license-key-sources/` |
-| GET | `/api/v1/windows-updates` |
-| POST | `/api/v1/windows-updates` |
-| PUT | `/api/v1/windows-updates/` |
-| GET | `/api/v1/windows-updates/cab-status` |
-| GET | `/api/v1/windows-updates/missing-summary` |
-| GET | `/api/v1/windows-updates/download-schedule` |
-| POST | `/api/v1/windows-updates/download-schedule` |
-| GET | `/api/v1/windows-updates/download-log` |
-| DELETE | `/api/v1/windows-updates/download-log` |
-| POST | `/api/v1/windows-updates/cab-download-now` |
-| POST | `/api/v1/windows-updates/rescan-now` |
-| POST | `/api/v1/clients/install-windows-updates-now` |
-| POST | `/api/v1/clients/install-third-party-software-now` |
-| POST | `/api/v1/windows-updates/` |
-| DELETE | `/api/v1/windows-updates/` |
-| GET | `/api/v1/third-party-software` |
-| POST | `/api/v1/third-party-software` |
-| PUT | `/api/v1/third-party-software/` |
-| DELETE | `/api/v1/third-party-software/` |
-| GET | `/api/v1/software-repository/settings` |
-| POST | `/api/v1/software-repository/settings` |
-| GET | `/api/v1/software-repository/scan-status` |
-| POST | `/api/v1/software-repository/scan` |
-| GET | `/api/v1/software-repository/attempt-history` |
-| DELETE | `/api/v1/software-repository/attempt-history` |

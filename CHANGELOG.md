@@ -4,7 +4,17 @@ All notable changes to this project will be documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
-**Versioning:** the server/dashboard, Windows client, and Linux client have independent versions. A client version changes only when its functionality changes. Server-only fixes keep the client versions and binaries unchanged; older entries retain their historical component versions.
+**Versioning:** this branch uses one project version for the server and Windows client. Earlier entries retain their historical component versions.
+
+## [2.0.0] - 2026-12-15
+
+Windows-only branch. Server 2.0.0; Windows client 2.0.0. Server and Windows client share the project version.
+
+- Remove Linux agents, SSH deployment/tools and their build/install/test paths.
+- Remove WSUS scanning, update catalogs, software repository access and software installer jobs from server, Windows client, dashboard and configuration.
+- Retain installed-software inventory, hardware, activation, licenses, AD, Windows agent deployment through WinRM/GPO, agent schedules and self-update.
+- Reduce the Windows agent to its inventory timer and preserve self-update acknowledgement compatibility for deployed Windows agents.
+- Update public documentation and CI for this branch. Existing data directories are not deleted during upgrade.
 
 ## [1.0.10] - 2026-12-06
 
@@ -2226,9 +2236,9 @@ Live-verified against this project's own real Debian/Ubuntu test fleet (13 machi
 
 ### Fixed
 
-- The `0.19.0` textarea `max-height` fix wasn't enough - `.install-targets-field` (the grid cell containing Targets, spanning the same two rows as Action/Server URL/WinRM user/password) still grew along with the bounded textarea, so dragging it still shifted the other fields. Gave the cell itself a fixed 320px height, fully decoupled from its content - dragging Targets now never moves anything else, content past 320px just scrolls internally.
+- The `2.0.0` textarea `max-height` fix wasn't enough - `.install-targets-field` (the grid cell containing Targets, spanning the same two rows as Action/Server URL/WinRM user/password) still grew along with the bounded textarea, so dragging it still shifted the other fields. Gave the cell itself a fixed 320px height, fully decoupled from its content - dragging Targets now never moves anything else, content past 320px just scrolls internally.
 
-## [0.19.0]
+## [2.0.0]
 
 ### Added
 

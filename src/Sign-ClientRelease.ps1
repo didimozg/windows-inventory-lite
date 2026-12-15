@@ -2,20 +2,10 @@
 
 <#
 .SYNOPSIS
-Produces a detached RSA/SHA256 signature for a single built client
-binary, verified by WindowsInventoryLiteClient.cs's VerifyRsaSignature
-and linux-client/selfupdate.go's verifySelfUpdateSignature.
-
+Creates a detached RSA/SHA256 signature for a built Windows agent executable.
 .DESCRIPTION
-Run this once per binary per release (twice for the Windows client -
-net35 and net40 - once for the Linux client), AFTER Build-Client.ps1/
-Build-LinuxClient.ps1 produce the real binary, and BEFORE copying it
-into ClientPackagePath/LinuxClientPackagePath. The private key never
-touches Build-*.ps1, the server, or this repository - see
-docs/self-update-signing.md for how to generate it once.
-
-.EXAMPLE
-.\Sign-ClientRelease.ps1 -BinaryPath .\build\WindowsInventoryLiteClient-net40.exe -PrivateKeyPath C:\secure\wil-self-update-private-key.xml
+Sign each Net35 and Net40 build before deploying it to the agent package directory.
+Keep the private key outside the repository. See docs/self-update-signing.md.
 #>
 param(
     [Parameter(Mandatory = $true)]

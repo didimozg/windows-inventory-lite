@@ -1,4 +1,4 @@
-#requires -Version 2.0
+﻿#requires -Version 2.0
 
 [CmdletBinding()]
 param(
@@ -28,14 +28,6 @@ param(
     [Parameter()]
     [ValidateRange(1, 24)]
     [int]$IntervalHours = 6,
-
-    # How often the client polls for assigned software-distribution jobs
-    # (Windows Updates / Third-Party Software catalogs). Independent of
-    # -IntervalHours: the client runs the two on separate timers. Default
-    # matches the client binary's own default.
-    [Parameter()]
-    [ValidateRange(1, 24)]
-    [int]$SoftwareCheckIntervalHours = 6,
 
     [Parameter()]
     [ValidateNotNullOrEmpty()]
@@ -204,7 +196,7 @@ function Get-ClientServiceCommand {
         [string]$ServicePath,
         [string]$Url,
         [int]$Hours,
-        [int]$SoftwareHours = 6,
+
         [string]$SharePath,
         [string]$OutputDirectory,
         [string]$DebugLogPath,
@@ -213,14 +205,7 @@ function Get-ClientServiceCommand {
         [switch]$RequireSignedSelfUpdate
     )
 
-    # The ingestion token is deliberately NOT accepted as a parameter here: it
-    # goes into the service's registry Environment value (see
-    # Set-ServiceEnvironmentToken) instead of this command line. A binPath=
-    # argument ends up in HKLM\SYSTEM\CurrentControlSet\Services\<name>\ImagePath,
-    # which `sc qc <name>` / Win32_Service.PathName expose to any authenticated
-    # local user - the same class of exposure the Linux client's EnvironmentFile
-    # switch (New-SystemdEnvFile, Install-ClientDebianSSH.ps1) already avoids.
-    $command = '"' + (ConvertTo-ServiceArgValue $ServicePath) + '" --server-url "' + (ConvertTo-ServiceArgValue $Url) + '" --interval-hours ' + $Hours + ' --software-check-interval-hours ' + $SoftwareHours
+    $command = '"' + (ConvertTo-ServiceArgValue $ServicePath) + '" --server-url "' + (ConvertTo-ServiceArgValue $Url) + '" --interval-hours ' + $Hours
     if ($SharePath) {
         $command += ' --share "' + (ConvertTo-ServiceArgValue $SharePath) + '"'
     }
@@ -239,25 +224,6 @@ function Get-ClientServiceCommand {
     return $command
 }
 
-# Writes the ingestion token into the service's own registry Environment
-# value (HKLM\SYSTEM\CurrentControlSet\Services\<name>\Environment, a
-# REG_MULTI_SZ the Service Control Manager injects into the process
-# environment at start) instead of the service command line. This is the
-# Windows-native equivalent of the Linux client's mode-600 EnvironmentFile
-# (New-SystemdEnvFile / Install-ClientDebianSSH.ps1).
-# HKLM\SYSTEM\CurrentControlSet\Services\<name> subkeys inherit
-# BUILTIN\Users: ReadKey from their parent by default (verified live) - the
-# separate Set-RestrictedServiceRegistryKeyAcl call below closes this.
-# `sc.exe create` (Invoke-ServiceCreate)
-# does not expose a way to set this value itself, so it is written directly
-# to the registry right after the service key exists. An empty/absent token
-# clears any stale value a previous install may have left (relevant on a
-# reinstall over an existing service key: sc.exe delete removes the whole
-# key including this value, so this only matters if create-without-delete
-# is ever used, but explicit is safer than relying on that assumption).
-# -ServiceRegistryRoot defaults to the real Services key but is overridable
-# so Pester can point this at a scratch HKCU key instead of writing into
-# live HKLM\SYSTEM\CurrentControlSet\Services during a test run.
 function Set-ServiceEnvironmentToken {
     param(
         [Parameter(Mandatory = $true)]
@@ -296,9 +262,7 @@ function Set-ServiceEnvironmentToken {
 # subkeys inherit BUILTIN\Users: ReadKey from their parent by default -
 # verified live on a real Windows 10 box - which otherwise lets ANY local
 # user read WIL_INGESTION_TOKEN out of this key's Environment value and
-# use it to authenticate to the server (including pulling the
-# software-repository share password in plaintext via
-# GET /api/v1/client/software-repository-connection). Uses well-known
+# use it to authenticate to the server. Uses well-known
 # SIDs, not literal 'Administrators'/'SYSTEM' strings, for the same
 # non-English-locale reason Set-RestrictedFileAcl documents.
 # -ServiceRegistryRoot defaults to the real Services key but is overridable
@@ -458,7 +422,7 @@ if ($MyInvocation.InvocationName -ne '.') {
     # abort mid-install with no way back except a fresh reinstall.
     $clientVersion = (& $servicePath --version 2>$null | Select-Object -First 1)
 
-    $serviceCommand = Get-ClientServiceCommand -ServicePath $servicePath -Url $ServerUrl -Hours $IntervalHours -SoftwareHours $SoftwareCheckIntervalHours -SharePath $ServerSharePath -OutputDirectory $InstallPath -DebugLogPath $debugLogPath -RequireHttpsSelfUpdate:$RequireHttpsSelfUpdate -AllowHttpSelfUpdateFallback:$AllowHttpSelfUpdateFallback -RequireSignedSelfUpdate:$RequireSignedSelfUpdate
+    $serviceCommand = Get-ClientServiceCommand -ServicePath $servicePath -Url $ServerUrl -Hours $IntervalHours  -SharePath $ServerSharePath -OutputDirectory $InstallPath -DebugLogPath $debugLogPath -RequireHttpsSelfUpdate:$RequireHttpsSelfUpdate -AllowHttpSelfUpdateFallback:$AllowHttpSelfUpdateFallback -RequireSignedSelfUpdate:$RequireSignedSelfUpdate
 
     Invoke-ServiceCreate -ServiceName $serviceName -BinPath $serviceCommand -DisplayName 'Windows Inventory Lite' -FailureMessage "Failed to create service. Run PowerShell as Administrator." | Out-Null
     Set-ServiceEnvironmentToken -ServiceName $serviceName -SharedToken $Token -EnrollmentToken $EnrollmentToken

@@ -62,23 +62,7 @@ Describe 'Windows Inventory Lite Install Wizard' {
         $params['ComputerName'] | Should -Be @('PC1', 'PC2', 'PC3')
     }
 
-    # Install-ClientWinRM.ps1 supports -SoftwareCheckIntervalHours (the
-    # software-distribution job poll interval, independent of
-    # -IntervalHours), but this flow had no question for it at all - every
-    # WinRM push silently used the target script's own default regardless of
-    # what an admin wanted.
-    It 'Deploy client to remote machines (WinRM) flow threads a non-default SoftwareCheckIntervalHours answer through' {
-        Mock Read-WizardAnswer {
-            param($Prompt, $Default, [switch]$Mandatory, [switch]$Secure)
-            if ($Prompt -like 'Target computer names*') { return 'PC1' }
-            if ($Prompt -like 'Server URL*') { return 'https://example.local/api/v1/inventory' }
-            if ($Prompt -like 'Software-distribution job poll interval*') { return '3' }
-            return $null
-        }
 
-        $params = Read-WizardAnswers -Questions $installClientWinRMQuestions
-        $params['SoftwareCheckIntervalHours'] | Should -Be 3
-    }
 
     # Install-ClientWinRM.ps1 declares -CredentialPassword as
     # [System.Security.SecureString] (unlike -Token, which is [string] on
@@ -285,22 +269,9 @@ Describe 'Windows Inventory Lite Install Wizard' {
         $result['InstallPath'] | Should -Be 'C:\ProgramData\WindowsInventoryLite\client-data'
     }
 
-    It 'ConvertFrom-ClientBinPath preserves --software-check-interval-hours without confusing it for --interval-hours' {
-        $binPath = '"C:\ProgramData\WindowsInventoryLite\client-data\WindowsInventoryLiteClient.exe" --server-url "https://server.example.local/api/v1/inventory" --interval-hours 6 --software-check-interval-hours 12 --output "C:\ProgramData\WindowsInventoryLite\client-data" --debug-log-path "C:\ProgramData\WindowsInventoryLite\client-data\_logs\debug.log"'
 
-        $result = ConvertFrom-ClientBinPath -BinPath $binPath
 
-        $result['IntervalHours'] | Should -Be 6
-        $result['SoftwareCheckIntervalHours'] | Should -Be 12
-    }
 
-    It 'ConvertFrom-ClientBinPath leaves SoftwareCheckIntervalHours unset on a pre-v0.56.0 binPath' {
-        $binPath = '"C:\client\WindowsInventoryLiteClient.exe" --server-url "https://server.example.local/api/v1/inventory" --interval-hours 6 --output "C:\client" --debug-log-path "C:\client\debug.log"'
-
-        $result = ConvertFrom-ClientBinPath -BinPath $binPath
-
-        $result.ContainsKey('SoftwareCheckIntervalHours') | Should -Be $false
-    }
 
     It 'ConvertFrom-ClientBinPath un-escapes an embedded backslash-quote inside a value' {
         $binPath = '"C:\client\WindowsInventoryLiteClient.exe" --server-url "https://server.example.local/api/v1/inventory" --interval-hours 6 --token "has\"quote" --output "C:\client" --debug-log-path "C:\client\debug.log"'

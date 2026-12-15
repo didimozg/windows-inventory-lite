@@ -19,7 +19,7 @@ namespace WindowsInventoryLite
     internal sealed class Program
     {
         private const string ServiceName = "WindowsInventoryLiteClient";
-        internal const string ProductVersion = "0.18.2";
+        internal const string ProductVersion = "2.0.0";
 
         private static int Main(string[] args)
         {
@@ -63,40 +63,11 @@ namespace WindowsInventoryLite
             return 0;
         }
 
-        // internal rather than private so InventoryCollector (a separate
-        // top-level class's self-tests) can construct SoftwareJobRunner
-        // and call its RunOneJob directly - matching GetString's own
-        // precedent for sharing logic across that same top-level-class
-        // boundary, just in the other direction.
         internal sealed class InventoryService : ServiceBase
         {
             private readonly ClientOptions options;
             private Timer timer;
-            private Timer windowsUpdateCheckTimer;
-            private Timer thirdPartySoftwareCheckTimer;
-
-            // Shared across both pipelines so the windowsUpdate and
-            // thirdPartySoftware SoftwareJobRunner.CheckAndRun() bodies
-            // never execute at the same time, even though their timers,
-            // schedules, and reentrancy guards (windowsUpdateCheckRunning/
-            // thirdPartySoftwareCheckRunning) are otherwise fully
-            // independent. Without this, two CheckAndRun() calls could
-            // overlap: each loads the shared success-cache file into its
-            // own in-memory set and overwrites the whole file on save, so
-            // whichever finishes first has its recorded successes silently
-            // lost when the other one saves afterward - and two installers
-            // (e.g. a Windows-update KB and a third-party MSI) could run
-            // at the same time with no coordination, where previously only
-            // one job ever ran at a time system-wide. A plain lock is used
-            // deliberately even though it can block a Timer callback
-            // thread for as long as the other pipeline's install is still
-            // running (up to InstallProcessTimeoutMilliseconds = 30
-            // minutes): these timers already tolerate arbitrarily-delayed
-            // callbacks (see the reentrancy guards), so blocking here is
-            // the correct, simple behavior rather than a bug. Uncontended
-            // in the common case where only one pipeline is checking at a
-            // time.
-            private static readonly object softwareJobCheckAndRunLock = new object();
+            private int collectRunning;
 
             public InventoryService(ClientOptions options)
             {
@@ -108,782 +79,40 @@ namespace WindowsInventoryLite
 
             protected override void OnStart(string[] args)
             {
-                // A throwaway InventoryCollector, used only to reach its
-                // LoadLearnedState() - the shared learned-state cache file
-                // is InventoryCollector's own concept, not this service's.
-                Dictionary<string, object> learnedConfig = new InventoryCollector(options).LoadLearnedState();
-                if (learnedConfig != null)
-                {
-                    if (learnedConfig.ContainsKey("intervalHours"))
-                    {
-                        int learnedInterval;
-                        if (Int32.TryParse(Convert.ToString(learnedConfig["intervalHours"]), out learnedInterval) && learnedInterval >= 1 && learnedInterval <= 24)
-                        {
-                            options.IntervalHours = learnedInterval;
-                        }
-                    }
-                    if (learnedConfig.ContainsKey("windowsUpdateCheckIntervalHours"))
-                    {
-                        int learnedWindowsUpdateInterval;
-                        if (Int32.TryParse(Convert.ToString(learnedConfig["windowsUpdateCheckIntervalHours"]), out learnedWindowsUpdateInterval) && learnedWindowsUpdateInterval >= 1 && learnedWindowsUpdateInterval <= 24)
-                        {
-                            options.WindowsUpdateCheckIntervalHours = learnedWindowsUpdateInterval;
-                        }
-                    }
-                    if (learnedConfig.ContainsKey("thirdPartySoftwareCheckIntervalHours"))
-                    {
-                        int learnedThirdPartySoftwareInterval;
-                        if (Int32.TryParse(Convert.ToString(learnedConfig["thirdPartySoftwareCheckIntervalHours"]), out learnedThirdPartySoftwareInterval) && learnedThirdPartySoftwareInterval >= 1 && learnedThirdPartySoftwareInterval <= 24)
-                        {
-                            options.ThirdPartySoftwareCheckIntervalHours = learnedThirdPartySoftwareInterval;
-                        }
-                    }
-                }
+                Dictionary<string, object> learned = new InventoryCollector(options).LoadLearnedState();
+                int interval;
+                if (learned.ContainsKey("intervalHours") && Int32.TryParse(Convert.ToString(learned["intervalHours"]), out interval) && interval >= 1 && interval <= 24)
+                    options.IntervalHours = interval;
                 timer = new Timer(Collect, null, TimeSpan.Zero, TimeSpan.FromHours(options.IntervalHours));
-                // The thirdPartySoftware timer's initial due-time is offset
-                // by an extra minute purely so the two independent pipelines'
-                // first-ever ticks on service start don't race each other
-                // needlessly.
-                windowsUpdateCheckTimer = new Timer(CheckWindowsUpdateJobs, null, TimeSpan.FromMinutes(2), TimeSpan.FromHours(options.WindowsUpdateCheckIntervalHours));
-                thirdPartySoftwareCheckTimer = new Timer(CheckThirdPartySoftwareJobs, null, TimeSpan.FromMinutes(3), TimeSpan.FromHours(options.ThirdPartySoftwareCheckIntervalHours));
             }
 
             protected override void OnStop()
             {
-                if (timer != null)
-                {
-                    timer.Dispose();
-                    timer = null;
-                }
-                if (windowsUpdateCheckTimer != null)
-                {
-                    windowsUpdateCheckTimer.Dispose();
-                    windowsUpdateCheckTimer = null;
-                }
-                if (thirdPartySoftwareCheckTimer != null)
-                {
-                    thirdPartySoftwareCheckTimer.Dispose();
-                    thirdPartySoftwareCheckTimer = null;
-                }
-                // Disposing the timers above only stops FUTURE ticks - an
-                // already-running Collect()/CheckWindowsUpdateJobs()/
-                // CheckThirdPartySoftwareJobs() callback
-                // (the latter can legitimately be mid-install, up to
-                // InstallProcessTimeoutMilliseconds = 30 minutes) keeps
-                // running in the background after this method returns. If
-                // the SCM's own stop timeout then kills the process, an
-                // in-progress installer can be terminated mid-install. This
-                // wait covers the common case (a normal collection cycle
-                // finishing up) within a budget safely under the SCM's
-                // default ~30-second stop timeout; it does not - and, short
-                // of periodically calling RequestAdditionalTime to hold the
-                // SCM off for the full up-to-30-minute installer window,
-                // cannot - guarantee survival of a stop that lands in the
-                // middle of an actual install.
-                DateTime waitUntil = DateTime.UtcNow.AddSeconds(25);
-                while ((Interlocked.CompareExchange(ref collectRunning, 0, 0) != 0 ||
-                        Interlocked.CompareExchange(ref windowsUpdateCheckRunning, 0, 0) != 0 ||
-                        Interlocked.CompareExchange(ref thirdPartySoftwareCheckRunning, 0, 0) != 0) &&
-                       DateTime.UtcNow < waitUntil)
-                {
-                    Thread.Sleep(250);
-                }
+                if (timer != null) { timer.Dispose(); timer = null; }
+                DateTime deadline = DateTime.UtcNow.AddSeconds(25);
+                while (Interlocked.CompareExchange(ref collectRunning, 0, 0) != 0 && DateTime.UtcNow < deadline) Thread.Sleep(250);
             }
-
-            private int collectRunning;
 
             private void Collect(object state)
             {
-                // Same reentrancy guard as windowsUpdateCheckRunning/thirdPartySoftwareCheckRunning below - a
-                // System.Threading.Timer fires on schedule regardless of
-                // whether the previous callback finished, and a slow/hung
-                // WMI provider (no timeout is set on these queries) could
-                // otherwise let two Collect() cycles overlap and race on
-                // the same output file.
-                if (Interlocked.CompareExchange(ref collectRunning, 1, 0) != 0)
-                {
-                    DebugLogger.Log(options, "Server", "Collection cycle skipped - a previous cycle is still running.");
-                    return;
-                }
+                if (Interlocked.CompareExchange(ref collectRunning, 1, 0) != 0) return;
                 try
                 {
-                    // Snapshotted so a config change learned during
-                    // CollectAndSave() (InventoryCollector.ApplyConfigFromServer
-                    // mutates options in place, but cannot reach these Timer
-                    // fields itself - see that method's own comment) can be
-                    // detected here and rescheduled immediately, instead of
-                    // waiting for this timer to next re-arm on its own.
-                    int previousIntervalHours = options.IntervalHours;
-                    int previousWindowsUpdateCheckIntervalHours = options.WindowsUpdateCheckIntervalHours;
-                    int previousThirdPartySoftwareCheckIntervalHours = options.ThirdPartySoftwareCheckIntervalHours;
-                    InventoryCollector collector = new InventoryCollector(options);
-                    ForceImmediateCheckFlags forceImmediateCheckFlags = collector.CollectAndSave();
-                    if (options.IntervalHours != previousIntervalHours && timer != null)
-                    {
+                    int previous = options.IntervalHours;
+                    new InventoryCollector(options).CollectAndSave();
+                    if (previous != options.IntervalHours && timer != null)
                         timer.Change(TimeSpan.FromHours(options.IntervalHours), TimeSpan.FromHours(options.IntervalHours));
-                    }
-                    if (options.WindowsUpdateCheckIntervalHours != previousWindowsUpdateCheckIntervalHours && windowsUpdateCheckTimer != null)
-                    {
-                        windowsUpdateCheckTimer.Change(TimeSpan.FromHours(options.WindowsUpdateCheckIntervalHours), TimeSpan.FromHours(options.WindowsUpdateCheckIntervalHours));
-                    }
-                    if (options.ThirdPartySoftwareCheckIntervalHours != previousThirdPartySoftwareCheckIntervalHours && thirdPartySoftwareCheckTimer != null)
-                    {
-                        thirdPartySoftwareCheckTimer.Change(TimeSpan.FromHours(options.ThirdPartySoftwareCheckIntervalHours), TimeSpan.FromHours(options.ThirdPartySoftwareCheckIntervalHours));
-                    }
                     DebugLogger.Log(options, "Server", "Collection cycle completed successfully.");
-                    if (forceImmediateCheckFlags.WindowsUpdate)
-                    {
-                        DebugLogger.Log(options, "Server", "Server requested an immediate Windows-update check - running it now instead of waiting for the next scheduled interval.");
-                        CheckWindowsUpdateJobs(null);
-                    }
-                    if (forceImmediateCheckFlags.ThirdPartySoftware)
-                    {
-                        DebugLogger.Log(options, "Server", "Server requested an immediate third-party-software check - running it now instead of waiting for the next scheduled interval.");
-                        CheckThirdPartySoftwareJobs(null);
-                    }
                 }
                 catch (Exception ex)
                 {
-                    // Swallowed so one bad collection cycle (WMI hiccup, network
-                    // blip, disk full) doesn't take down the whole service - the
-                    // timer just tries again next interval. Logged so a
-                    // persistently-failing agent is actually visible somewhere
-                    // instead of silently reporting nothing forever. Written to
-                    // both sinks independently (see AdLookupService.cs on the
-                    // server side for why EventLog and the debug log must never
-                    // share a try/catch): the Event Log write depends on this
-                    // machine already having (or being able to auto-register)
-                    // the "WindowsInventoryLiteClient" source, which the opt-in
-                    // debug log does not depend on at all.
-                    try
-                    {
-                        System.Diagnostics.EventLog.WriteEntry(Program.ServiceName, ex.ToString(), System.Diagnostics.EventLogEntryType.Warning);
-                    }
-                    catch { }
                     DebugLogger.Log(options, "Error", ex.ToString());
                 }
-                finally
-                {
-                    Interlocked.Exchange(ref collectRunning, 0);
-                }
-            }
-
-            private int windowsUpdateCheckRunning;
-
-            private void CheckWindowsUpdateJobs(object state)
-            {
-                if (Interlocked.CompareExchange(ref windowsUpdateCheckRunning, 1, 0) != 0)
-                {
-                    DebugLogger.Log(options, "Server", "Windows-update check cycle skipped - a previous cycle is still running.");
-                    return;
-                }
-                try
-                {
-                    SoftwareJobRunner runner = new SoftwareJobRunner(options, true);
-                    lock (softwareJobCheckAndRunLock)
-                    {
-                        runner.CheckAndRun();
-                    }
-                    DebugLogger.Log(options, "Server", "Windows-update check cycle completed.");
-                }
-                catch (Exception ex)
-                {
-                    try
-                    {
-                        System.Diagnostics.EventLog.WriteEntry(Program.ServiceName, ex.ToString(), System.Diagnostics.EventLogEntryType.Warning);
-                    }
-                    catch { }
-                    DebugLogger.Log(options, "Error", ex.ToString());
-                }
-                finally
-                {
-                    Interlocked.Exchange(ref windowsUpdateCheckRunning, 0);
-                }
-            }
-
-            private int thirdPartySoftwareCheckRunning;
-
-            private void CheckThirdPartySoftwareJobs(object state)
-            {
-                if (Interlocked.CompareExchange(ref thirdPartySoftwareCheckRunning, 1, 0) != 0)
-                {
-                    DebugLogger.Log(options, "Server", "Third-party-software check cycle skipped - a previous cycle is still running.");
-                    return;
-                }
-                try
-                {
-                    SoftwareJobRunner runner = new SoftwareJobRunner(options, false);
-                    lock (softwareJobCheckAndRunLock)
-                    {
-                        runner.CheckAndRun();
-                    }
-                    DebugLogger.Log(options, "Server", "Third-party-software check cycle completed.");
-                }
-                catch (Exception ex)
-                {
-                    try
-                    {
-                        System.Diagnostics.EventLog.WriteEntry(Program.ServiceName, ex.ToString(), System.Diagnostics.EventLogEntryType.Warning);
-                    }
-                    catch { }
-                    DebugLogger.Log(options, "Error", ex.ToString());
-                }
-                finally
-                {
-                    Interlocked.Exchange(ref thirdPartySoftwareCheckRunning, 0);
-                }
-            }
-
-            // internal rather than private - see the comment on the
-            // enclosing InventoryService class for why.
-            internal sealed class SoftwareJobRunner
-            {
-                private readonly ClientOptions options;
-                private readonly bool isWindowsUpdatePipeline;
-
-                public SoftwareJobRunner(ClientOptions options, bool isWindowsUpdatePipeline)
-                {
-                    this.options = options;
-                    this.isWindowsUpdatePipeline = isWindowsUpdatePipeline;
-                }
-
-                public void CheckAndRun()
-                {
-                    string jobsJson = FetchAssignedJobs();
-                    if (String.IsNullOrEmpty(jobsJson))
-                    {
-                        return;
-                    }
-
-                    JavaScriptSerializer serializer = new JavaScriptSerializer();
-                    Dictionary<string, object> jobsResponse = serializer.Deserialize<Dictionary<string, object>>(jobsJson);
-
-                    // The server advertises its current WSUS cab hash, the
-                    // configured max scan age, and whether an admin has
-                    // requested an immediate rescan of this machine on this
-                    // same poll response regardless of whether any software
-                    // job is queued, so this check runs unconditionally here
-                    // - before the jobs-empty early return below - rather
-                    // than being folded into the job-processing path further
-                    // down. WSUS scanning is a Windows-Update-only concept,
-                    // so none of this runs for the thirdPartySoftware
-                    // instance of this runner.
-                    if (isWindowsUpdatePipeline)
-                    {
-                        string wsusCabHash = jobsResponse == null ? "" : (InventoryCollector.GetString(jobsResponse, "wsusCabHash") ?? "");
-                        int wsusScanMaxAgeDays = jobsResponse != null && jobsResponse.ContainsKey("wsusScanMaxAgeDays") ? Convert.ToInt32(jobsResponse["wsusScanMaxAgeDays"]) : 7;
-                        bool forceWsusRescan = jobsResponse != null && jobsResponse.ContainsKey("forceWsusRescan") && Convert.ToBoolean(jobsResponse["forceWsusRescan"]);
-                        InventoryCollector wsusStateCollector = new InventoryCollector(options);
-                        Dictionary<string, object> learnedWsusState = wsusStateCollector.LoadLearnedState();
-                        string lastScannedWsusHash = learnedWsusState.ContainsKey("wsusScannedCabHash") ? Convert.ToString(learnedWsusState["wsusScannedCabHash"]) : "";
-                        DateTime? lastScanAtUtc = null;
-                        if (learnedWsusState.ContainsKey("wsusLastScanAtUtc"))
-                        {
-                            DateTime parsed;
-                            if (DateTime.TryParse(Convert.ToString(learnedWsusState["wsusLastScanAtUtc"]), System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.RoundtripKind, out parsed))
-                            {
-                                lastScanAtUtc = parsed;
-                            }
-                        }
-                        bool wsusScannedAndReported = InventoryCollector.MaybeRunWsusScanCore(
-                            wsusCabHash,
-                            lastScannedWsusHash,
-                            lastScanAtUtc,
-                            wsusScanMaxAgeDays,
-                            forceWsusRescan,
-                            WsusScanner.IsWuauservRunning,
-                            WsusScanner.ScanForMissingUpdates,
-                            (hash, destPath) => InventoryCollector.DownloadAndVerifyWsusCab(options.ServerUrl, options.Token, hash, destPath, InventoryCollector.HttpGetBytes),
-                            (hash, available, missing) => InventoryCollector.PostWsusScanResults(options.ServerUrl, options.Token, Environment.MachineName, hash, available, missing, InventoryCollector.PostJson));
-                        if (wsusScannedAndReported)
-                        {
-                            wsusStateCollector.UpdateLearnedState(delegate(Dictionary<string, object> current)
-                            {
-                                current["wsusScannedCabHash"] = wsusCabHash;
-                                current["wsusLastScanAtUtc"] = DateTime.UtcNow.ToString("o");
-                            });
-                        }
-                    }
-
-                    ArrayList jobs = jobsResponse != null && jobsResponse.ContainsKey("jobs") ? jobsResponse["jobs"] as ArrayList : null;
-                    if (jobs == null || jobs.Count == 0)
-                    {
-                        return;
-                    }
-
-                    HashSet<string> alreadySucceeded = LoadSoftwareJobSuccessCache();
-
-                    // Most cycles have no unfinished job - skip the result
-                    // loop entirely rather than calling RunOneJob (and its
-                    // ReportJobStart telemetry ping) for every already-
-                    // succeeded entry only to have it filtered out below.
-                    bool hasUnfinishedJob = false;
-                    foreach (object item in jobs)
-                    {
-                        Dictionary<string, object> job = item as Dictionary<string, object>;
-                        if (job == null)
-                        {
-                            continue;
-                        }
-                        if (!alreadySucceeded.Contains(BuildJobCacheKey(job)))
-                        {
-                            hasUnfinishedJob = true;
-                            break;
-                        }
-                    }
-                    if (!hasUnfinishedJob)
-                    {
-                        return;
-                    }
-
-                    ArrayList results = new ArrayList();
-                    foreach (object item in jobs)
-                    {
-                        Dictionary<string, object> job = item as Dictionary<string, object>;
-                        if (job == null)
-                        {
-                            continue;
-                        }
-
-                        string cacheKey = BuildJobCacheKey(job);
-                        if (alreadySucceeded.Contains(cacheKey))
-                        {
-                            continue;
-                        }
-
-                        Dictionary<string, object> resultEntry = RunOneJob(job, InventoryCollector.DownloadToFileAndComputeSha256);
-                        results.Add(resultEntry);
-
-                        if (Convert.ToBoolean(resultEntry["success"]))
-                        {
-                            alreadySucceeded.Add(cacheKey);
-                        }
-                    }
-
-                    if (results.Count > 0)
-                    {
-                        SaveSoftwareJobSuccessCache(alreadySucceeded);
-                        PostResults(results);
-                    }
-                }
-
-                // The success cache is keyed on the catalog entry's id AND
-                // its server-side updatedAt, not the id alone. Editing an
-                // entry (PUT /api/v1/windows-updates/<id> and the
-                // third-party equivalent) mutates relativePath/arguments in
-                // place and keeps the id, so an id-only key would make a
-                // machine that already succeeded on the OLD version skip the
-                // corrected one forever, with no error anywhere. The server
-                // bumps updatedAt on every edit, so a composite key retries
-                // exactly the edited entries and nothing else. Only used for
-                // this local bookkeeping - the id reported back to the
-                // server's attempt history stays the real catalog entry id.
-                private static string BuildJobCacheKey(Dictionary<string, object> job)
-                {
-                    string id = InventoryCollector.GetString(job, "id");
-                    string updatedAt = InventoryCollector.GetString(job, "updatedAt");
-                    return id + "|" + (updatedAt ?? "");
-                }
-
-                private const int InstallProcessTimeoutMilliseconds = 30 * 60 * 1000;
-
-                // Best-effort grace period after requesting a graceful close
-                // (CloseMainWindow) and before falling back to a hard Kill().
-                // Only matters for the minority of installers that actually
-                // have a window - most /quiet-style installs never create
-                // one, so CloseMainWindow() returns false immediately and
-                // this constant is never waited on. See
-                // docs/superpowers/specs/2026-09-30-stuck-install-lock-
-                // diagnostics-design.md.
-                private const int GracefulShutdownGraceMilliseconds = 15 * 1000;
-
-                // internal rather than private - see the comment on the
-                // SoftwareJobRunner class for why.
-                //
-                // downloadToFileAndComputeSha256(url, token, destPath) matches
-                // InventoryCollector.DownloadToFileAndComputeSha256's own
-                // signature exactly - production code passes
-                // DownloadToFileAndComputeSha256 directly, self-tests inject a
-                // fake that writes to destPath and returns the hash of what
-                // it wrote, with no network I/O. Streaming straight to a
-                // file (instead of returning the whole body as a byte[]) is
-                // what lets this handle a multi-hundred-MB .msu/.cab without
-                // holding the entire file in memory at once.
-                //
-                // Overload, not a default parameter value - this project's
-                // net35 target compiles with the .NET 3.5 SDK's csc.exe
-                // (C# 3.0), which does not support optional parameters
-                // (CS0241). Every production call site keeps calling this
-                // exact 2-argument signature unchanged and gets the real
-                // 30-minute/15-second constants via the overload below.
-                internal Dictionary<string, object> RunOneJob(Dictionary<string, object> job, Func<string, string, string, string> downloadToFileAndComputeSha256)
-                {
-                    return RunOneJob(job, downloadToFileAndComputeSha256, InstallProcessTimeoutMilliseconds, GracefulShutdownGraceMilliseconds);
-                }
-
-                // installProcessTimeoutMs/gracefulShutdownGraceMs let
-                // self-tests pass small values instead of the real
-                // 30-minute/15-second constants, so the timeout-and-kill
-                // path can be exercised against a real short-lived child
-                // process in well under a second instead of needing to
-                // wait out the real timeout.
-                internal Dictionary<string, object> RunOneJob(Dictionary<string, object> job, Func<string, string, string, string> downloadToFileAndComputeSha256, int installProcessTimeoutMs, int gracefulShutdownGraceMs)
-                {
-                    string id = InventoryCollector.GetString(job, "id");
-                    string catalogType = InventoryCollector.GetString(job, "catalogType");
-                    string relativePath = InventoryCollector.GetString(job, "relativePath");
-                    string arguments = InventoryCollector.GetString(job, "arguments");
-                    string attemptId = Guid.NewGuid().ToString("N");
-                    DateTime localStartUtc = DateTime.UtcNow;
-                    InventoryCollector.ReportJobStart(options.ServerUrl, options.Token, Environment.MachineName, catalogType, id, attemptId, InventoryCollector.PostJson);
-
-                    Dictionary<string, object> resultEntry = new Dictionary<string, object>();
-                    resultEntry["id"] = id;
-                    resultEntry["catalogType"] = catalogType;
-                    resultEntry["attemptId"] = attemptId;
-
-                    string localCopyPath = null;
-                    try
-                    {
-                        string tempPath = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N") + Path.GetExtension(relativePath));
-                        localCopyPath = tempPath;
-
-                        string actualSha256;
-                        try
-                        {
-                            string downloadUrl = InventoryCollector.ToSoftwareDownloadUrl(options.ServerUrl, catalogType, id);
-                            actualSha256 = downloadToFileAndComputeSha256(downloadUrl, options.Token, tempPath);
-                        }
-                        catch (Exception ex)
-                        {
-                            try { File.Delete(tempPath); } catch { }
-                            resultEntry["success"] = false;
-                            resultEntry["exitCode"] = -1;
-                            resultEntry["errorMessage"] = "failed to download installer: " + ex.Message;
-                            return resultEntry;
-                        }
-
-                        // The server now computes contentSha256 at a trusted
-                        // boundary (catalog entry save / WSUS re-download)
-                        // and ships it with every job assignment. An older
-                        // catalog entry saved before that change carries no
-                        // hash at all - contentSha256 is empty - and the
-                        // download proceeds unverified rather than being
-                        // rejected outright for content the server itself
-                        // never computed a hash for.
-                        string expectedSha256 = InventoryCollector.GetString(job, "contentSha256");
-                        if (!String.IsNullOrEmpty(expectedSha256))
-                        {
-                            if (!String.Equals(actualSha256, expectedSha256, StringComparison.OrdinalIgnoreCase))
-                            {
-                                try { File.Delete(tempPath); } catch { }
-                                resultEntry["success"] = false;
-                                resultEntry["exitCode"] = -1;
-                                resultEntry["errorMessage"] = "downloaded file content does not match the server's expected hash - refusing to run it";
-                                return resultEntry;
-                            }
-                        }
-
-                        // UseShellExecute=false means CreateProcess loads
-                        // FileName as a PE image, so only a real executable can
-                        // be launched directly. Every other packaging format
-                        // needs its own host process: .msi -> msiexec.exe,
-                        // .msu (a cabinet the Windows Update stack installs)
-                        // -> wusa.exe, .cab -> dism.exe. Without this dispatch
-                        // an .msu/.cab entry - the Windows Updates catalog's
-                        // own designed content - fails with "not a valid
-                        // application for this OS platform" on every attempt.
-                        string extension = Path.GetExtension(relativePath);
-                        resultEntry["installerFormat"] = String.IsNullOrEmpty(extension) ? null : extension.TrimStart('.').ToLowerInvariant();
-
-                        // A compromised server could otherwise smuggle one of
-                        // this installer's own package-selection switches
-                        // (e.g. msiexec's "/i", dism's "/packagepath:") into
-                        // the catalog entry's admin-configured arguments
-                        // field, redirecting the install at a different file
-                        // than the one relativePath already resolved and the
-                        // software-repository confinement already validated.
-                        string dangerousArgumentReason;
-                        if (InventoryCollector.TryFindDangerousInstallerArgument(extension, arguments, out dangerousArgumentReason))
-                        {
-                            resultEntry["success"] = false;
-                            resultEntry["exitCode"] = -1;
-                            resultEntry["errorMessage"] = dangerousArgumentReason;
-                            return resultEntry;
-                        }
-
-                        string installerFileName;
-                        string installerArguments;
-                        InventoryCollector.ResolveInstallerLaunch(extension, localCopyPath, arguments, out installerFileName, out installerArguments);
-                        ProcessStartInfo psi = new ProcessStartInfo();
-                        psi.FileName = installerFileName;
-                        psi.Arguments = installerArguments;
-                        psi.UseShellExecute = false;
-                        psi.CreateNoWindow = true;
-                        psi.WorkingDirectory = Path.GetTempPath();
-
-                        using (Process process = Process.Start(psi))
-                        {
-                            bool exited = process.WaitForExit(installProcessTimeoutMs);
-                            if (!exited)
-                            {
-                                // Most /quiet-style installs never create a
-                                // window at all, so CloseMainWindow() returns
-                                // false immediately here and this falls
-                                // straight through to the existing Kill()
-                                // behavior below - no behavior change for
-                                // the common case. For the minority that DO
-                                // have a real window (typically one hung
-                                // waiting on input in a session no
-                                // interactive user can ever see), this gives
-                                // it a chance to exit and release its own
-                                // single-instance lock, instead of
-                                // guaranteeing that lock gets orphaned by a
-                                // hard kill.
-                                try
-                                {
-                                    if (process.CloseMainWindow())
-                                    {
-                                        exited = process.WaitForExit(gracefulShutdownGraceMs);
-                                        if (exited)
-                                        {
-                                            DebugLogger.Log(options, "Job", "Installer for job '" + id + "' exited on its own after a graceful close request, avoiding a hard kill.");
-                                        }
-                                    }
-                                }
-                                catch { }
-
-                                if (!exited)
-                                {
-                                    try { process.Kill(); } catch { }
-                                    try { process.WaitForExit(5000); } catch { }
-                                    resultEntry["success"] = false;
-                                    resultEntry["exitCode"] = -1;
-                                    resultEntry["errorMessage"] = "installer did not exit within " + (installProcessTimeoutMs / 60000) + " minutes and was terminated";
-                                }
-                            }
-
-                            if (exited)
-                            {
-                                int exitCode = process.ExitCode;
-                                resultEntry["success"] = exitCode == 0;
-                                resultEntry["exitCode"] = exitCode;
-                                resultEntry["errorMessage"] = exitCode == 0 ? null : ("installer exited with code " + exitCode);
-                            }
-                        }
-                    }
-                    catch (Exception ex)
-                    {
-                        resultEntry["success"] = false;
-                        resultEntry["exitCode"] = -1;
-                        resultEntry["errorMessage"] = ex.Message;
-                    }
-                    finally
-                    {
-                        if (localCopyPath != null)
-                        {
-                            try { File.Delete(localCopyPath); } catch { }
-                        }
-                    }
-
-                    resultEntry["eventLogEntries"] = TryCollectEventLogEntries(localStartUtc);
-                    return resultEntry;
-                }
-
-                // Best-effort, real-OS-API diagnostic detail - not
-                // unit-testable (a real System.Diagnostics.EventLog read
-                // against this machine's actual Application/System logs),
-                // the same accepted-limitation class as WsusScanner's WUA
-                // COM calls elsewhere in this codebase. Any failure
-                // (access denied, log unavailable) returns an empty list -
-                // never throws, never blocks the caller's own result
-                // reporting. Iterates each log's Entries collection from
-                // the END backward (most recent first) rather than from
-                // the start, so a large, long-lived Application/System log
-                // does not need a full scan just to find a handful of
-                // entries near "now".
-                private static readonly string[] EventLogSourcesToCheck = new string[] { "MsiInstaller", "Microsoft-Windows-WindowsUpdateClient" };
-                private const int MaxEventLogEntriesToCollect = 5;
-                private const int MaxEventLogMessageLength = 500;
-
-                private static List<Dictionary<string, object>> TryCollectEventLogEntries(DateTime localStartUtc)
-                {
-                    List<Dictionary<string, object>> found = new List<Dictionary<string, object>>();
-                    DateTime windowStartUtc = localStartUtc.AddSeconds(-30);
-                    DateTime windowEndUtc = DateTime.UtcNow.AddMinutes(2);
-
-                    string[] logNames = new string[] { "Application", "System" };
-                    foreach (string logName in logNames)
-                    {
-                        if (found.Count >= MaxEventLogEntriesToCollect)
-                        {
-                            break;
-                        }
-                        try
-                        {
-                            using (EventLog log = new EventLog(logName))
-                            {
-                                EventLogEntryCollection entries = log.Entries;
-                                for (int i = entries.Count - 1; i >= 0 && found.Count < MaxEventLogEntriesToCollect; i--)
-                                {
-                                    EventLogEntry entry = entries[i];
-                                    DateTime timeGeneratedUtc = entry.TimeGenerated.ToUniversalTime();
-                                    if (timeGeneratedUtc < windowStartUtc)
-                                    {
-                                        // Entries are chronologically ordered -
-                                        // once we're past the window's start,
-                                        // nothing earlier in this log matters.
-                                        break;
-                                    }
-                                    if (timeGeneratedUtc > windowEndUtc)
-                                    {
-                                        continue;
-                                    }
-                                    bool sourceMatches = false;
-                                    foreach (string source in EventLogSourcesToCheck)
-                                    {
-                                        if (String.Equals(entry.Source, source, StringComparison.OrdinalIgnoreCase))
-                                        {
-                                            sourceMatches = true;
-                                            break;
-                                        }
-                                    }
-                                    if (!sourceMatches)
-                                    {
-                                        continue;
-                                    }
-                                    Dictionary<string, object> foundEntry = new Dictionary<string, object>();
-                                    foundEntry["source"] = entry.Source;
-                                    foundEntry["eventId"] = entry.InstanceId;
-                                    foundEntry["timeCreatedUtc"] = timeGeneratedUtc.ToString("yyyy-MM-ddTHH:mm:ssZ");
-                                    string message = entry.Message ?? "";
-                                    foundEntry["message"] = message.Length > MaxEventLogMessageLength ? message.Substring(0, MaxEventLogMessageLength) : message;
-                                    found.Add(foundEntry);
-                                }
-                            }
-                        }
-                        catch (Exception)
-                        {
-                            // Access denied, log unavailable, etc. - this
-                            // one log's check is skipped, the other log
-                            // (and the job's actual result) are unaffected.
-                        }
-                    }
-                    return found;
-                }
-
-                private string FetchAssignedJobs()
-                {
-                    try
-                    {
-                        string url = isWindowsUpdatePipeline ? InventoryCollector.ToWindowsUpdateJobsUrl(options.ServerUrl) : InventoryCollector.ToThirdPartySoftwareJobsUrl(options.ServerUrl);
-                        return InventoryCollector.HttpGet(url, options.Token);
-                    }
-                    catch
-                    {
-                        return null;
-                    }
-                }
-
-                private void PostResults(ArrayList results)
-                {
-                    try
-                    {
-                        JavaScriptSerializer serializer = new JavaScriptSerializer();
-                        Dictionary<string, object> body = new Dictionary<string, object>();
-                        body["computerName"] = Environment.MachineName;
-                        body["results"] = results;
-                        InventoryCollector.PostJson(InventoryCollector.ToSoftwareJobResultsUrl(options.ServerUrl), serializer.Serialize(body), options.Token);
-                    }
-                    catch
-                    {
-                        // A failed results POST just means the next cycle's
-                        // history is missing this batch - the success cache
-                        // was already updated locally, so nothing gets
-                        // silently re-run because of this specific failure.
-                    }
-                }
-
-                private string GetSoftwareJobSuccessCachePath()
-                {
-                    string baseDir = options.OutputPath.EndsWith(".json", StringComparison.OrdinalIgnoreCase)
-                        ? Path.GetDirectoryName(options.OutputPath)
-                        : options.OutputPath;
-                    return Path.Combine(baseDir, "software-job-success-cache.json");
-                }
-
-                private HashSet<string> LoadSoftwareJobSuccessCache()
-                {
-                    HashSet<string> result = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                    string path = GetSoftwareJobSuccessCachePath();
-                    if (!File.Exists(path))
-                    {
-                        return result;
-                    }
-
-                    try
-                    {
-                        JavaScriptSerializer serializer = new JavaScriptSerializer();
-                        string json = File.ReadAllText(path, Encoding.UTF8);
-                        ArrayList raw = serializer.Deserialize<ArrayList>(json);
-                        if (raw != null)
-                        {
-                            foreach (object item in raw)
-                            {
-                                result.Add(Convert.ToString(item));
-                            }
-                        }
-                    }
-                    catch
-                    {
-                        return new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                    }
-                    return result;
-                }
-
-                private void SaveSoftwareJobSuccessCache(HashSet<string> succeededIds)
-                {
-                    try
-                    {
-                        JavaScriptSerializer serializer = new JavaScriptSerializer();
-                        ArrayList list = new ArrayList();
-                        foreach (string id in succeededIds)
-                        {
-                            list.Add(id);
-                        }
-                        string json = serializer.Serialize(list);
-                        string path = GetSoftwareJobSuccessCachePath();
-                        string directory = Path.GetDirectoryName(path);
-                        // Same GetDirectoryName-returns-"" gap as WriteText -
-                        // caught by this method's own try/catch either way,
-                        // but worth the same guard so the cache actually
-                        // gets written under a relative OutputPath instead
-                        // of silently failing every cycle.
-                        if (!String.IsNullOrEmpty(directory) && !Directory.Exists(directory))
-                        {
-                            Directory.CreateDirectory(directory);
-                        }
-                        File.WriteAllText(path, json, new UTF8Encoding(false));
-                    }
-                    catch
-                    {
-                        // Best-effort convenience cache - a write failure here
-                        // must never fail the job-check cycle that already ran.
-                    }
-                }
+                finally { Interlocked.Exchange(ref collectRunning, 0); }
             }
         }
     }
 
-    // Plain-data return shape for ApplyInventoryAckResponse/CollectAndSave -
-    // this client still targets .NET 3.5 (dual net35/net40 build), where
-    // System.Tuple does not exist, so a small named class stands in for
-    // what would otherwise be a two-element tuple.
-    internal sealed class ForceImmediateCheckFlags
-    {
-        internal bool WindowsUpdate;
-        internal bool ThirdPartySoftware;
-    }
 
     internal sealed class ClientOptions
     {
@@ -904,8 +133,6 @@ namespace WindowsInventoryLite
         public string EnrollmentToken;
         public string OutputPath;
         public int IntervalHours;
-        public int WindowsUpdateCheckIntervalHours;
-        public int ThirdPartySoftwareCheckIntervalHours;
         public bool RunOnce;
         public bool SkipSoftware;
         public bool ShowVersion;
@@ -951,8 +178,6 @@ namespace WindowsInventoryLite
         {
             ClientOptions options = new ClientOptions();
             options.IntervalHours = 6;
-            options.WindowsUpdateCheckIntervalHours = 6;
-            options.ThirdPartySoftwareCheckIntervalHours = 6;
             options.OutputPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "WindowsInventoryLite");
 
             for (int i = 0; i < args.Length; i++)
@@ -1014,24 +239,6 @@ namespace WindowsInventoryLite
                         options.IntervalHours = parsed;
                     }
                 }
-                else if (key == "--software-check-interval-hours" && i + 1 < args.Length)
-                {
-                    // One install-time flag still seeds both independent
-                    // pipelines' intervals - Install-Client.ps1 and the
-                    // other deployment scripts only expose a single
-                    // -SoftwareCheckIntervalHours parameter. The server can
-                    // later adjust each pipeline's interval independently
-                    // via ApplyConfigFromServer/learned state - both
-                    // windowsUpdateCheckIntervalHours and
-                    // thirdPartySoftwareCheckIntervalHours have their own
-                    // live-push channel.
-                    int parsedSoftwareInterval;
-                    if (Int32.TryParse(args[++i], out parsedSoftwareInterval) && parsedSoftwareInterval >= 1 && parsedSoftwareInterval <= 24)
-                    {
-                        options.WindowsUpdateCheckIntervalHours = parsedSoftwareInterval;
-                        options.ThirdPartySoftwareCheckIntervalHours = parsedSoftwareInterval;
-                    }
-                }
                 else if (key == "--debug-log-enabled")
                 {
                     options.DebugLogEnabled = true;
@@ -1042,14 +249,6 @@ namespace WindowsInventoryLite
                 }
             }
 
-            // A service's WIL_INGESTION_TOKEN environment variable (set via the
-            // HKLM\SYSTEM\...\Services\<name>\Environment registry value, which
-            // the SCM injects at process start) takes priority over --token.
-            // This mirrors the Linux client's ResolveIngestionToken (main.go) -
-            // both keep the token off the process command line, which is
-            // readable by any authenticated local user via `sc qc`/Win32_Service
-            // on Windows or /proc/<pid>/cmdline on Linux. --token still works
-            // for a standalone/manual run with no service environment.
             string environmentToken = Environment.GetEnvironmentVariable("WIL_INGESTION_TOKEN");
             if (!String.IsNullOrEmpty(environmentToken))
             {
@@ -1135,7 +334,7 @@ namespace WindowsInventoryLite
             this.options = options;
         }
 
-        public ForceImmediateCheckFlags CollectAndSave()
+        public void CollectAndSave()
         {
             Dictionary<string, object> inventory = Collect();
             JavaScriptSerializer serializer = new JavaScriptSerializer();
@@ -1161,7 +360,6 @@ namespace WindowsInventoryLite
                 }
             }
 
-            ForceImmediateCheckFlags forceImmediateCheckFlags = new ForceImmediateCheckFlags();
             if (!String.IsNullOrEmpty(options.ServerUrl))
             {
                 TryEnrollIfNeeded();
@@ -1194,14 +392,13 @@ namespace WindowsInventoryLite
                     }
                     throw;
                 }
-                forceImmediateCheckFlags = ApplyInventoryAckResponse(responseBody);
+                ApplyInventoryAckResponse(responseBody);
                 if (options.RunOnce)
                 {
                     Console.WriteLine("Inventory posted: " + options.ServerUrl);
                 }
             }
 
-            return forceImmediateCheckFlags;
         }
 
         private Dictionary<string, object> Collect()
@@ -2318,8 +1515,6 @@ namespace WindowsInventoryLite
             return result;
         }
 
-        // internal rather than private so SoftwareJobRunner (a separate
-        // top-level class's nested type) can reuse it instead of duplicating it.
         internal static string GetString(Dictionary<string, object> data, string key)
         {
             if (!data.ContainsKey(key) || data[key] == null)
@@ -2373,11 +1568,11 @@ namespace WindowsInventoryLite
         // missing or corrupt cache file is a normal "nothing learned yet"
         // state, never an error - LoadLearnedState() returns an empty
         // dictionary rather than throwing or returning null.
-        private ForceImmediateCheckFlags ApplyInventoryAckResponse(string responseBody)
+        private void ApplyInventoryAckResponse(string responseBody)
         {
             if (String.IsNullOrEmpty(responseBody))
             {
-                return new ForceImmediateCheckFlags();
+                return;
             }
 
             try
@@ -2386,7 +1581,7 @@ namespace WindowsInventoryLite
                 Dictionary<string, object> response = serializer.Deserialize<Dictionary<string, object>>(responseBody);
                 if (response == null)
                 {
-                    return new ForceImmediateCheckFlags();
+                    return;
                 }
                 Dictionary<string, object> learned = new Dictionary<string, object>();
                 bool learnedChanged = false;
@@ -2417,30 +1612,15 @@ namespace WindowsInventoryLite
                     });
                 }
 
-                ForceImmediateCheckFlags flags = new ForceImmediateCheckFlags();
-                flags.WindowsUpdate = response.ContainsKey("forceImmediateWindowsUpdateCheck") && Convert.ToBoolean(response["forceImmediateWindowsUpdateCheck"]);
-                flags.ThirdPartySoftware = response.ContainsKey("forceImmediateThirdPartySoftwareCheck") && Convert.ToBoolean(response["forceImmediateThirdPartySoftwareCheck"]);
-                return flags;
-            }
+                }
             catch
             {
                 // A malformed/unparseable response must never fail a
                 // report the server has already accepted.
-                return new ForceImmediateCheckFlags();
+                return;
             }
         }
 
-        // Everything the server can push down to an already-running
-        // client that needs to survive a process restart, keyed by the
-        // same names the ack response itself uses (intervalHours,
-        // windowsUpdateCheckIntervalHours, thirdPartySoftwareCheckIntervalHours,
-        // licenseKeySources) - one JSON object, one file, read once and
-        // written once per ack that actually changes something. The
-        // ingestion token is the one
-        // exception: it lives in the service's own registry Environment
-        // value instead, since a restart's SCM-launched process needs to
-        // see it as an environment variable before this code ever runs
-        // again - see ApplyLearnedIngestionToken.
         private string GetLearnedStateCachePath()
         {
             string baseDir = options.OutputPath.EndsWith(".json", StringComparison.OrdinalIgnoreCase)
@@ -2449,26 +1629,6 @@ namespace WindowsInventoryLite
             return Path.Combine(baseDir, "learned-config.json");
         }
 
-        // Applies intervalHours/windowsUpdateCheckIntervalHours/
-        // thirdPartySoftwareCheckIntervalHours/ingestionToken/update
-        // learned from the inventory ack. Mutates options directly for
-        // all five; additionally mutates the caller-owned `learned` dict
-        // (persisted by the caller, ApplyInventoryAckResponse, once per
-        // ack rather than once per field here) for the three interval
-        // fields only - ingestionToken goes to the registry
-        // (ApplyLearnedIngestionToken) and update triggers an immediate
-        // action (ApplySelfUpdateFromServer), neither is cache-file
-        // content. Does NOT reschedule the Timer objects itself, because
-        // those are private fields of InventoryService (the outer,
-        // service-hosting class in this same file), not of this
-        // InventoryCollector - a fresh InventoryCollector is instantiated
-        // by InventoryService for every single collection cycle and has
-        // no reference back to the timers that scheduled it.
-        // InventoryService.Collect() reschedules both timers itself
-        // immediately after this method returns, by comparing options'
-        // values before/after this call. Returns whether anything was
-        // added to `learned` (the caller uses this to decide whether a
-        // save is needed at all).
         private bool ApplyConfigFromServer(Dictionary<string, object> config, Dictionary<string, object> learned)
         {
             if (config == null)
@@ -2485,28 +1645,6 @@ namespace WindowsInventoryLite
                 {
                     options.IntervalHours = parsedInterval;
                     learned["intervalHours"] = parsedInterval;
-                    changed = true;
-                }
-            }
-
-            if (config.ContainsKey("windowsUpdateCheckIntervalHours"))
-            {
-                int parsedWindowsUpdateInterval;
-                if (Int32.TryParse(Convert.ToString(config["windowsUpdateCheckIntervalHours"]), out parsedWindowsUpdateInterval) && parsedWindowsUpdateInterval >= 1 && parsedWindowsUpdateInterval <= 24 && parsedWindowsUpdateInterval != options.WindowsUpdateCheckIntervalHours)
-                {
-                    options.WindowsUpdateCheckIntervalHours = parsedWindowsUpdateInterval;
-                    learned["windowsUpdateCheckIntervalHours"] = parsedWindowsUpdateInterval;
-                    changed = true;
-                }
-            }
-
-            if (config.ContainsKey("thirdPartySoftwareCheckIntervalHours"))
-            {
-                int parsedThirdPartySoftwareInterval;
-                if (Int32.TryParse(Convert.ToString(config["thirdPartySoftwareCheckIntervalHours"]), out parsedThirdPartySoftwareInterval) && parsedThirdPartySoftwareInterval >= 1 && parsedThirdPartySoftwareInterval <= 24 && parsedThirdPartySoftwareInterval != options.ThirdPartySoftwareCheckIntervalHours)
-                {
-                    options.ThirdPartySoftwareCheckIntervalHours = parsedThirdPartySoftwareInterval;
-                    learned["thirdPartySoftwareCheckIntervalHours"] = parsedThirdPartySoftwareInterval;
                     changed = true;
                 }
             }
@@ -2865,23 +2003,6 @@ namespace WindowsInventoryLite
             }
         }
 
-        // Testable core of ApplySelfUpdateFromServer - exePath, currentVersion,
-        // and options are explicit parameters (not derived internally via
-        // Process.GetCurrentProcess()/Program.ProductVersion) specifically so
-        // self-tests can supply fake values; the real wrapper above supplies
-        // the real ones. download/runHelperProcess are injected the same way
-        // (mirroring the Linux client's own downloadFunc/verifyFunc pattern)
-        // since a real HTTP call and a real schtasks.exe spawn can't be faked
-        // cheaply. File I/O is NOT injected - self-tests use real temporary
-        // files/directories for the backup/swap/.cmd-write side, the same way
-        // this project's server self-tests already do for file-based logic.
-        //
-        // Every DebugLogger.Log call below is unchanged from the original,
-        // inline, single method this was extracted from - same text, same
-        // position, same conditions. DebugLogger.Log is a safe no-op in a
-        // test context (it early-returns whenever options.DebugLogEnabled is
-        // false, the default for a freshly-constructed ClientOptions), so no
-        // test needs to guard against it.
         internal static SelfUpdateOutcome ApplySelfUpdateFromServerCore(Dictionary<string, object> update, string exePath, string currentVersion, ClientOptions options, Func<string, string, byte[]> download, Func<string, string, bool> runHelperProcess, byte[] publicKeyModulus, byte[] publicKeyExponent)
         {
             string target = Environment.Version.Major >= 4 ? "net40" : "net35";
@@ -3063,82 +2184,6 @@ namespace WindowsInventoryLite
             }
         }
 
-        internal static string ToWsusCabDownloadUrl(string serverUrl)
-        {
-            return ToSoftwareRepositoryUrl(serverUrl, "/api/v1/client/wsus-cab-download");
-        }
-
-        // download is injected the same way ApplySelfUpdateFromServerCore
-        // injects it (production: HttpGetBytes) - lets the hash-mismatch
-        // and file-write logic be self-tested without a real HTTP call.
-        internal static bool DownloadAndVerifyWsusCab(string serverUrl, string token, string expectedHash, string destinationPath, Func<string, string, byte[]> download)
-        {
-            byte[] downloadedBytes = download(ToWsusCabDownloadUrl(serverUrl), token);
-
-            string actualHash;
-            using (SHA256 sha256 = SHA256.Create())
-            {
-                actualHash = BitConverter.ToString(sha256.ComputeHash(downloadedBytes)).Replace("-", "").ToLowerInvariant();
-            }
-
-            if (!String.Equals(actualHash, expectedHash, StringComparison.OrdinalIgnoreCase))
-            {
-                return false;
-            }
-
-            File.WriteAllBytes(destinationPath, downloadedBytes);
-            return true;
-        }
-
-        // Testable core of the WSUS scan trigger: every real I/O boundary
-        // (wuauserv service check, WUA scan, cab download+verify, results
-        // POST) is an injected delegate, so the decision sequencing - and
-        // specifically the two "definitely do nothing" paths - can be
-        // self-tested without any of them actually running. The real
-        // wiring, in SoftwareJobRunner.CheckAndRun, passes the production
-        // implementations.
-        //
-        // Returns true only when the scan ran and was reported
-        // successfully; the caller then persists wsusCabHash as the new
-        // last-scanned hash via LoadLearnedState/SaveLearnedState (kept
-        // out of this function since both are InventoryCollector instance
-        // methods, and this function stays static so its two no-op paths
-        // stay trivially testable). On every other outcome - no rescan
-        // needed, wuauserv down, download/verify failure, or a failed
-        // report - this returns false and the caller leaves the stored
-        // hash untouched: a wuauserv-down or report failure is retried
-        // automatically on the next poll, with no separate retry/calendar
-        // mechanism.
-        internal static bool MaybeRunWsusScanCore(string wsusCabHash, string lastScannedHash, DateTime? lastScanAtUtc, int maxAgeDays, bool force, Func<bool> isWuauservRunning, Func<string, List<Dictionary<string, object>>> scanForMissingUpdates, Func<string, string, bool> downloadAndVerifyCab, Func<string, bool, List<Dictionary<string, object>>, bool> postResults)
-        {
-            if (!WsusScanner.ShouldRescan(wsusCabHash, lastScannedHash, lastScanAtUtc, maxAgeDays, force))
-            {
-                return false;
-            }
-
-            if (!isWuauservRunning())
-            {
-                postResults(wsusCabHash, false, new List<Dictionary<string, object>>());
-                return false;
-            }
-
-            string cabPath = Path.Combine(Path.GetTempPath(), "wil-wsusscn2-" + Guid.NewGuid().ToString("N") + ".cab");
-            try
-            {
-                if (!downloadAndVerifyCab(wsusCabHash, cabPath))
-                {
-                    return false;
-                }
-
-                List<Dictionary<string, object>> missingUpdates = scanForMissingUpdates(cabPath);
-                return postResults(wsusCabHash, true, missingUpdates);
-            }
-            finally
-            {
-                try { File.Delete(cabPath); } catch { }
-            }
-        }
-
         internal static bool RunSelfTests(TextWriter output)
         {
             bool allPassed = true;
@@ -3172,57 +2217,24 @@ namespace WindowsInventoryLite
             allPassed &= SelfTestCheck(output, "ToHttpsServerUrl swaps scheme and port, keeping host and path", TestToHttpsServerUrlSwapsSchemeAndPortKeepingHostAndPath);
             allPassed &= SelfTestCheck(output, "ToHttpsServerUrl returns null for a malformed serverUrl", TestToHttpsServerUrlReturnsNullForMalformedServerUrl);
             allPassed &= SelfTestCheck(output, "ToEnrollUrl swaps the /api/v1/inventory suffix for /api/v1/client/enroll", TestToEnrollUrlSwapsInventorySuffix);
-            allPassed &= SelfTestCheck(output, "ToSoftwareDownloadUrl builds the expected catalogType/id query string", TestToSoftwareDownloadUrlBuildsExpectedQueryString);
             allPassed &= SelfTestCheck(output, "TryEnrollIfNeededCore never calls postJson once Token is already set", TestTryEnrollIfNeededCoreSkipsWhenTokenAlreadySet);
             allPassed &= SelfTestCheck(output, "TryEnrollIfNeededCore never calls postJson when no EnrollmentToken is configured", TestTryEnrollIfNeededCoreSkipsWhenNoEnrollmentTokenConfigured);
             allPassed &= SelfTestCheck(output, "Collect() returns every expected top-level field with a sane type, against this machine's real WMI/registry data", TestCollectReturnsAllExpectedTopLevelFieldsWithSaneTypes);
-            allPassed &= SelfTestCheck(output, "CollectAndSave writes a local inventory JSON file and never attempts a network call when no ServerUrl is configured", TestCollectAndSaveWritesLocalInventoryFileWithoutAttemptingNetworkWhenNoServerUrl);
             allPassed &= SelfTestCheck(output, "TryEnrollIfNeededCore posts to the enroll URL with EnrollmentToken and applies the issued token to options.Token", TestTryEnrollIfNeededCoreAppliesIssuedTokenFromResponse);
             allPassed &= SelfTestCheck(output, "TryEnrollIfNeededCore swallows a failed enroll attempt instead of throwing, leaving Token empty", TestTryEnrollIfNeededCoreSwallowsPostJsonException);
             allPassed &= SelfTestCheck(output, "ShouldClearTokenForReenrollment clears on a 401 when EnrollmentToken is configured", TestShouldClearTokenForReenrollmentClearsOn401WhenEnrollmentTokenConfigured);
             allPassed &= SelfTestCheck(output, "ShouldClearTokenForReenrollment leaves Token alone when no EnrollmentToken is configured", TestShouldClearTokenForReenrollmentLeavesTokenAloneWhenNoEnrollmentTokenConfigured);
             allPassed &= SelfTestCheck(output, "ShouldClearTokenForReenrollment leaves Token alone for non-401 failures", TestShouldClearTokenForReenrollmentLeavesTokenAloneForNonAuthFailures);
-            allPassed &= SelfTestCheck(output, "RunOneJob refuses to run the installer when downloaded content does not match the expected contentSha256", TestRunOneJobRefusesToRunWhenDownloadedContentDoesNotMatchExpectedHash);
-            allPassed &= SelfTestCheck(output, "RunOneJob skips hash verification when the job carries no contentSha256", TestRunOneJobSkipsVerificationWhenJobHasNoContentSha256);
-            allPassed &= SelfTestCheck(output, "RunOneJob reports success and deletes the downloaded copy when a real installer exits 0 quickly", TestRunOneJobReportsSuccessAndCleansUpWhenTheInstallerExitsZeroQuickly);
-            allPassed &= SelfTestCheck(output, "RunOneJob reports the real exit code and deletes the downloaded copy when a real installer exits nonzero", TestRunOneJobReportsFailureWithRealExitCodeWhenTheInstallerExitsNonZero);
-            allPassed &= SelfTestCheck(output, "RunOneJob kills a real installer that exceeds its timeout and still deletes the downloaded copy", TestRunOneJobKillsAndCleansUpWhenTheInstallerExceedsItsTimeout);
-            allPassed &= SelfTestCheck(output, "StreamToFileAndComputeSha256 writes the full source stream to the destination file and returns its correct SHA256 hash", TestStreamToFileAndComputeSha256WritesFileAndComputesCorrectHash);
             allPassed &= SelfTestCheck(output, "ApplySelfUpdateFromServerCore returns SignatureRequired when RequireSignatureForSelfUpdate is true and no signature was advertised", TestApplySelfUpdateFromServerCoreReturnsSignatureRequiredWhenMissing);
             allPassed &= SelfTestCheck(output, "ApplySelfUpdateFromServerCore returns SignatureMismatch when the advertised signature does not verify", TestApplySelfUpdateFromServerCoreReturnsSignatureMismatchForBadSignature);
             allPassed &= SelfTestCheck(output, "ApplySelfUpdateFromServerCore returns Applied when a genuinely valid RSA signature is provided and required", TestApplySelfUpdateFromServerCoreAppliesWithValidSignature);
             allPassed &= SelfTestCheck(output, "The pinned self-update public key constants are valid base64", TestSelfUpdatePublicKeyConstantsAreValidBase64);
             allPassed &= SelfTestCheck(output, "LoadLearnedState returns an empty (not null) dictionary when no cache file exists", TestLoadLearnedStateReturnsEmptyDictWhenNoFileExists);
             allPassed &= SelfTestCheck(output, "SaveLearnedState/LoadLearnedState round-trip a dictionary with mixed value types", TestSaveLearnedStateRoundTripsMixedValueTypes);
-            allPassed &= SelfTestCheck(output, "SaveLearnedState/LoadLearnedState round-trip the wsusLastScanAtUtc key", TestSaveLearnedStatePersistsWsusLastScanAtUtcKey);
             allPassed &= SelfTestCheck(output, "ApplyInventoryAckResponse does not lose a previously-learned field when a later ack only carries a different one", TestApplyInventoryAckResponsePreservesUnrelatedLearnedFields);
-            allPassed &= SelfTestCheck(output, "ApplyInventoryAckResponse returns independent WindowsUpdate/ThirdPartySoftware flags for each ack shape", TestApplyInventoryAckResponseReturnsIndependentFlagsForEachType);
             allPassed &= SelfTestCheck(output, "ApplyConfigFromServer ignores an out-of-range interval and applies an in-range one", TestApplyConfigFromServerValidatesIntervalRange);
             allPassed &= SelfTestCheck(output, "LoadLicenseKeySourcesCache parses a source written via ApplyInventoryAckResponse", TestLoadLicenseKeySourcesCacheParsesEntryWrittenThroughAckResponse);
             allPassed &= SelfTestCheck(output, "LoadLicenseKeySourcesCache rejects a source whose registryPath is outside the SOFTWARE subtree (e.g. SAM, SECURITY)", TestLoadLicenseKeySourcesCacheRejectsSourceOutsideSoftwareSubtree);
-            allPassed &= SelfTestCheck(output, "WsusScanner.ShouldRescan returns true when hashes differ or the client has never scanned, false when they match", TestWsusScannerShouldRescanCompares);
-            allPassed &= SelfTestCheck(output, "DownloadAndVerifyWsusCab writes the file and returns true when the downloaded bytes' hash matches", TestDownloadAndVerifyWsusCabSucceedsOnHashMatch);
-            allPassed &= SelfTestCheck(output, "DownloadAndVerifyWsusCab returns false and does not write the file when the downloaded bytes' hash does not match", TestDownloadAndVerifyWsusCabFailsOnHashMismatch);
-            allPassed &= SelfTestCheck(output, "PostWsusScanResults returns true and posts the expected JSON fields when the injected postJson succeeds", TestPostWsusScanResultsReturnsTrueAndPostsExpectedFieldsOnSuccess);
-            allPassed &= SelfTestCheck(output, "PostWsusScanResults returns false when the injected postJson throws", TestPostWsusScanResultsReturnsFalseWhenPostJsonThrows);
-            allPassed &= SelfTestCheck(output, "ResolveInstallerLaunch dispatches .msi to msiexec.exe", TestResolveInstallerLaunchDispatchesMsiToMsiexec);
-            allPassed &= SelfTestCheck(output, "ResolveInstallerLaunch dispatches .msu to wusa.exe", TestResolveInstallerLaunchDispatchesMsuToWusa);
-            allPassed &= SelfTestCheck(output, "ResolveInstallerLaunch dispatches .cab to dism.exe", TestResolveInstallerLaunchDispatchesCabToDism);
-            allPassed &= SelfTestCheck(output, "ResolveInstallerLaunch defaults to launching the downloaded file directly for any other extension", TestResolveInstallerLaunchDefaultsToDirectExecution);
-            allPassed &= SelfTestCheck(output, "ResolveInstallerLaunch treats null arguments as empty", TestResolveInstallerLaunchHandlesNullArguments);
-            allPassed &= SelfTestCheck(output, "TryFindDangerousInstallerArgument rejects msiexec's own package-selection switches", TestTryFindDangerousInstallerArgumentRejectsMsiPackageSelectionSwitches);
-            allPassed &= SelfTestCheck(output, "TryFindDangerousInstallerArgument accepts legitimate msiexec arguments, including ones that share a prefix with a dangerous switch", TestTryFindDangerousInstallerArgumentAcceptsLegitimateMsiArguments);
-            allPassed &= SelfTestCheck(output, "TryFindDangerousInstallerArgument rejects wusa's own package-selection switches", TestTryFindDangerousInstallerArgumentRejectsMsuPackageSelectionSwitches);
-            allPassed &= SelfTestCheck(output, "TryFindDangerousInstallerArgument accepts legitimate wusa arguments", TestTryFindDangerousInstallerArgumentAcceptsLegitimateMsuArguments);
-            allPassed &= SelfTestCheck(output, "TryFindDangerousInstallerArgument rejects dism's own package-selection switches", TestTryFindDangerousInstallerArgumentRejectsCabPackageSelectionSwitches);
-            allPassed &= SelfTestCheck(output, "TryFindDangerousInstallerArgument accepts legitimate dism arguments", TestTryFindDangerousInstallerArgumentAcceptsLegitimateCabArguments);
-            allPassed &= SelfTestCheck(output, "TryFindDangerousInstallerArgument never rejects anything for direct execution (no installer-selection switch convention to smuggle)", TestTryFindDangerousInstallerArgumentNeverRejectsDirectExecution);
-            allPassed &= SelfTestCheck(output, "TryFindDangerousInstallerArgument never rejects null or empty arguments", TestTryFindDangerousInstallerArgumentHandlesNullOrEmpty);
-            allPassed &= SelfTestCheck(output, "ReportJobStart posts computerName/catalogType/id/attemptId and returns true on success", TestReportJobStartPostsExpectedFieldsAndReturnsTrueOnSuccess);
-            allPassed &= SelfTestCheck(output, "ReportJobStart returns false when the injected postJson throws", TestReportJobStartReturnsFalseWhenPostJsonThrows);
-            allPassed &= SelfTestCheck(output, "MaybeRunWsusScanCore does nothing when wsusCabHash is empty or unchanged from the last scan", TestMaybeRunWsusScanCoreNoOpsWhenHashEmptyOrUnchanged);
-            allPassed &= SelfTestCheck(output, "MaybeRunWsusScanCore runs when the hash is unchanged but the last scan is older than the configured max age", TestMaybeRunWsusScanCoreRunsWhenStaleByAgeEvenIfHashUnchanged);
-            allPassed &= SelfTestCheck(output, "MaybeRunWsusScanCore runs when forced, regardless of hash or age", TestMaybeRunWsusScanCoreRunsWhenForcedEvenIfFreshAndHashUnchanged);
             allPassed &= SelfTestCheck(output, "DecodeDigitalProductIdKey round-trips a synthetic key through the test-only encoder", TestDecodeDigitalProductIdKeyRoundTrip);
             allPassed &= SelfTestCheck(output, "DecodeDigitalProductIdKey round-trips a synthetic N-key (N not at position 0) through the test-only encoder", TestDecodeDigitalProductIdKeyRoundTripWithN);
             allPassed &= SelfTestCheck(output, "DecodeDigitalProductIdKey returns null for an all-zero (placeholder) DigitalProductId", TestDecodeDigitalProductIdKeyDetectsPlaceholder);
@@ -3231,6 +2243,7 @@ namespace WindowsInventoryLite
             allPassed &= SelfTestCheck(output, "DecodeOfficeDigitalProductIdKey rejects a decoded key whose suffix doesn't match the expected partial key", TestDecodeOfficeDigitalProductIdKeyRejectsMismatchedPartial);
             allPassed &= SelfTestCheck(output, "DecodeOfficeDigitalProductIdKey requires a valid 5-character expectedLastFive", TestDecodeOfficeDigitalProductIdKeyRequiresExpectedSuffix);
             allPassed &= SelfTestCheck(output, "Concurrent learned-state updates preserve both timer fields", TestConcurrentLearnedStateUpdates);
+            allPassed &= SelfTestCheck(output, "Inventory options retain self-update and debug policy", TestInventoryOptionsRetainUpdateAndDebugPolicy);
             return allPassed;
         }
 
@@ -3880,16 +2893,6 @@ namespace WindowsInventoryLite
             return null;
         }
 
-        private static string TestToSoftwareDownloadUrlBuildsExpectedQueryString()
-        {
-            string url = InventoryCollector.ToSoftwareDownloadUrl("https://server.example.com/api/v1/inventory", "windowsUpdate", "entry-1");
-            string expected = "https://server.example.com/api/v1/client/software-download?catalogType=windowsUpdate&id=entry-1";
-            if (url != expected)
-            {
-                return "expected '" + expected + "', got: " + url;
-            }
-            return null;
-        }
 
         private static string TestTryEnrollIfNeededCoreSkipsWhenTokenAlreadySet()
         {
@@ -3982,43 +2985,6 @@ namespace WindowsInventoryLite
             return null;
         }
 
-        private static string TestCollectAndSaveWritesLocalInventoryFileWithoutAttemptingNetworkWhenNoServerUrl()
-        {
-            string outputDir = Path.Combine(Path.GetTempPath(), "wil-collectandsave-test-" + Guid.NewGuid().ToString("N"));
-            Directory.CreateDirectory(outputDir);
-            try
-            {
-                ClientOptions options = new ClientOptions();
-                options.OutputPath = outputDir;
-                options.ServerUrl = ""; // no ServerUrl - CollectAndSave must only write locally, never attempt a POST
-                options.SkipSoftware = true; // keep this test fast - software enumeration isn't what's being tested here
-                InventoryCollector collector = new InventoryCollector(options);
-
-                ForceImmediateCheckFlags flags = collector.CollectAndSave();
-                if (flags == null)
-                {
-                    return "expected CollectAndSave to always return a non-null ForceImmediateCheckFlags, even with no ServerUrl configured";
-                }
-
-                string expectedPath = Path.Combine(outputDir, SanitizeFileName(Environment.MachineName) + ".json");
-                if (!File.Exists(expectedPath))
-                {
-                    return "expected a local inventory JSON file at " + expectedPath;
-                }
-
-                JavaScriptSerializer serializer = new JavaScriptSerializer();
-                Dictionary<string, object> written = serializer.Deserialize<Dictionary<string, object>>(File.ReadAllText(expectedPath));
-                if (GetString(written, "computerName") != Environment.MachineName)
-                {
-                    return "expected the written file's computerName to be this machine's real name";
-                }
-                return null;
-            }
-            finally
-            {
-                try { Directory.Delete(outputDir, true); } catch { }
-            }
-        }
 
         private static string TestTryEnrollIfNeededCoreAppliesIssuedTokenFromResponse()
         {
@@ -4107,78 +3073,6 @@ namespace WindowsInventoryLite
             return null;
         }
 
-        private static string TestRunOneJobRefusesToRunWhenDownloadedContentDoesNotMatchExpectedHash()
-        {
-            ClientOptions options = new ClientOptions();
-            Program.InventoryService.SoftwareJobRunner runner = new Program.InventoryService.SoftwareJobRunner(options, true);
-
-            Dictionary<string, object> job = new Dictionary<string, object>();
-            job["id"] = "entry-1";
-            job["catalogType"] = "windowsUpdate";
-            job["relativePath"] = @"windows-updates\KB1111111.exe";
-            job["arguments"] = "";
-            job["requiresReboot"] = false;
-            job["contentSha256"] = "0000000000000000000000000000000000000000000000000000000000000000000000000000"; // deliberately wrong - does not match the tampered content's real hash
-
-            Dictionary<string, object> result = runner.RunOneJob(job, (url, token, destPath) =>
-            {
-                byte[] tamperedContent = Encoding.UTF8.GetBytes("not what the server expects");
-                File.WriteAllBytes(destPath, tamperedContent);
-                using (SHA256 sha256 = SHA256.Create())
-                {
-                    return BitConverter.ToString(sha256.ComputeHash(tamperedContent)).Replace("-", "").ToLowerInvariant();
-                }
-            });
-
-            if (Convert.ToBoolean(result["success"]))
-            {
-                return "expected the job to fail when downloaded content does not match contentSha256";
-            }
-            string errorMessage = Convert.ToString(result["errorMessage"]);
-            if (errorMessage.IndexOf("does not match", StringComparison.OrdinalIgnoreCase) < 0)
-            {
-                return "expected a hash-mismatch errorMessage, got: " + errorMessage;
-            }
-            return null;
-        }
-
-        private static string TestRunOneJobSkipsVerificationWhenJobHasNoContentSha256()
-        {
-            ClientOptions options = new ClientOptions();
-            Program.InventoryService.SoftwareJobRunner runner = new Program.InventoryService.SoftwareJobRunner(options, true);
-
-            Dictionary<string, object> job = new Dictionary<string, object>();
-            job["id"] = "entry-1";
-            job["catalogType"] = "windowsUpdate";
-            job["relativePath"] = @"windows-updates\KB1111111.exe";
-            job["arguments"] = "/S";
-            job["requiresReboot"] = false;
-            job["contentSha256"] = "";
-
-            Dictionary<string, object> result = runner.RunOneJob(job, (url, token, destPath) =>
-            {
-                byte[] anyContent = Encoding.UTF8.GetBytes("anything, not verified");
-                File.WriteAllBytes(destPath, anyContent);
-                using (SHA256 sha256 = SHA256.Create())
-                {
-                    return BitConverter.ToString(sha256.ComputeHash(anyContent)).Replace("-", "").ToLowerInvariant();
-                }
-            });
-
-            // Must NOT fail for a hash reason when no contentSha256 is present -
-            // it may still fail later (no real installer at the temp path, this
-            // self-test never spawns a real process a priori) but the specific
-            // hash-mismatch errorMessage from the test above must never appear
-            // here, proving the graceful-degrade path is taken instead of a
-            // false-positive rejection.
-            string errorMessage = result.ContainsKey("errorMessage") ? Convert.ToString(result["errorMessage"]) : "";
-            if (errorMessage.IndexOf("does not match", StringComparison.OrdinalIgnoreCase) >= 0)
-            {
-                return "expected hash verification to be skipped when contentSha256 is empty, but got a hash-mismatch error";
-            }
-            return null;
-        }
-
         // The two tests above only exercise RunOneJob's hash-verification
         // branch, which returns before Process.Start is ever reached -
         // nothing previously tested the real install-and-wait path at all.
@@ -4197,184 +3091,6 @@ namespace WindowsInventoryLite
             // the net35 target's BCL has just the 2-argument version.
             string systemDirectory = Environment.GetFolderPath(Environment.SpecialFolder.System);
             return Path.Combine(Path.Combine(Path.Combine(systemDirectory, "WindowsPowerShell"), "v1.0"), "powershell.exe");
-        }
-
-        private static string TestRunOneJobReportsSuccessAndCleansUpWhenTheInstallerExitsZeroQuickly()
-        {
-            ClientOptions options = new ClientOptions();
-            Program.InventoryService.SoftwareJobRunner runner = new Program.InventoryService.SoftwareJobRunner(options, true);
-
-            Dictionary<string, object> job = new Dictionary<string, object>();
-            job["id"] = "entry-1";
-            job["catalogType"] = "windowsUpdate";
-            job["relativePath"] = @"windows-updates\fake-installer.exe";
-            job["arguments"] = "-NoProfile -NonInteractive -Command \"exit 0\"";
-            job["contentSha256"] = "";
-
-            string capturedDestPath = null;
-            Dictionary<string, object> result = runner.RunOneJob(job, (url, token, destPath) =>
-            {
-                capturedDestPath = destPath;
-                File.Copy(RealPowerShellExePath(), destPath, true);
-                return "";
-            }, 10000, 2000);
-
-            if (!Convert.ToBoolean(result["success"]))
-            {
-                return "expected success for an installer that exits 0 quickly, got: " + Convert.ToString(result["errorMessage"]);
-            }
-            if (Convert.ToInt32(result["exitCode"]) != 0)
-            {
-                return "expected exitCode 0, got: " + result["exitCode"];
-            }
-            if (capturedDestPath != null && File.Exists(capturedDestPath))
-            {
-                return "expected the downloaded installer copy to be deleted after a successful run";
-            }
-            return null;
-        }
-
-        private static string TestRunOneJobReportsFailureWithRealExitCodeWhenTheInstallerExitsNonZero()
-        {
-            ClientOptions options = new ClientOptions();
-            Program.InventoryService.SoftwareJobRunner runner = new Program.InventoryService.SoftwareJobRunner(options, true);
-
-            Dictionary<string, object> job = new Dictionary<string, object>();
-            job["id"] = "entry-1";
-            job["catalogType"] = "windowsUpdate";
-            job["relativePath"] = @"windows-updates\fake-installer.exe";
-            job["arguments"] = "-NoProfile -NonInteractive -Command \"exit 7\"";
-            job["contentSha256"] = "";
-
-            string capturedDestPath = null;
-            Dictionary<string, object> result = runner.RunOneJob(job, (url, token, destPath) =>
-            {
-                capturedDestPath = destPath;
-                File.Copy(RealPowerShellExePath(), destPath, true);
-                return "";
-            }, 10000, 2000);
-
-            if (Convert.ToBoolean(result["success"]))
-            {
-                return "expected failure for an installer that exits with a nonzero code";
-            }
-            if (Convert.ToInt32(result["exitCode"]) != 7)
-            {
-                return "expected the real exit code 7 to be reported, got: " + result["exitCode"];
-            }
-            string errorMessage = Convert.ToString(result["errorMessage"]);
-            if (errorMessage.IndexOf("exited with code 7", StringComparison.Ordinal) < 0)
-            {
-                return "expected an errorMessage naming the real exit code, got: " + errorMessage;
-            }
-            if (capturedDestPath != null && File.Exists(capturedDestPath))
-            {
-                return "expected the downloaded installer copy to be deleted after a failed run";
-            }
-            return null;
-        }
-
-        private static string TestRunOneJobKillsAndCleansUpWhenTheInstallerExceedsItsTimeout()
-        {
-            ClientOptions options = new ClientOptions();
-            Program.InventoryService.SoftwareJobRunner runner = new Program.InventoryService.SoftwareJobRunner(options, true);
-
-            Dictionary<string, object> job = new Dictionary<string, object>();
-            job["id"] = "entry-1";
-            job["catalogType"] = "windowsUpdate";
-            job["relativePath"] = @"windows-updates\fake-installer.exe";
-            // Sleeps far longer than the 300 ms timeout/200 ms grace period
-            // passed below - CreateNoWindow means CloseMainWindow() returns
-            // false immediately (no window to close), so this falls straight
-            // through to Kill() without actually waiting out the grace period.
-            job["arguments"] = "-NoProfile -NonInteractive -Command \"Start-Sleep -Seconds 120\"";
-            job["contentSha256"] = "";
-
-            string capturedDestPath = null;
-            Dictionary<string, object> result = runner.RunOneJob(job, (url, token, destPath) =>
-            {
-                capturedDestPath = destPath;
-                File.Copy(RealPowerShellExePath(), destPath, true);
-                return "";
-            }, 300, 200);
-
-            if (Convert.ToBoolean(result["success"]))
-            {
-                return "expected failure once the installer exceeds its timeout";
-            }
-            string errorMessage = Convert.ToString(result["errorMessage"]);
-            if (errorMessage.IndexOf("did not exit within", StringComparison.OrdinalIgnoreCase) < 0 || errorMessage.IndexOf("terminated", StringComparison.OrdinalIgnoreCase) < 0)
-            {
-                return "expected a timeout/terminated errorMessage, got: " + errorMessage;
-            }
-            if (capturedDestPath != null && File.Exists(capturedDestPath))
-            {
-                return "expected the downloaded installer copy to be deleted even after the process was killed for exceeding its timeout";
-            }
-            return null;
-        }
-
-        // DownloadToFileAndComputeSha256 itself needs a real HTTP response
-        // to drive, which this self-test suite has no server for - so this
-        // exercises the streaming/hashing core it delegates to
-        // (StreamToFileAndComputeSha256) directly against a MemoryStream,
-        // proving the destination file ends up byte-for-byte identical to
-        // the source and the returned hash matches an independently
-        // computed one.
-        private static string TestStreamToFileAndComputeSha256WritesFileAndComputesCorrectHash()
-        {
-            // Deliberately larger than one read-buffer's worth (81920 bytes)
-            // so this actually exercises TransformBlock being called more
-            // than once - the exact scenario a real 0.5-1.5 GB Windows
-            // Update file hits and the one this whole streaming rewrite
-            // exists to make safe. A single-chunk fixture would pass even
-            // if hashing or write offsets were wrong across chunk
-            // boundaries. Content varies by position (not all-zero/
-            // repeating) so a boundary or offset bug can't hide behind a
-            // byte value that happens to repeat.
-            byte[] content = new byte[81920 * 2 + 37];
-            for (int i = 0; i < content.Length; i++)
-            {
-                content[i] = (byte)(i % 256);
-            }
-            string expectedHash;
-            using (SHA256 sha256 = SHA256.Create())
-            {
-                expectedHash = BitConverter.ToString(sha256.ComputeHash(content)).Replace("-", "").ToLowerInvariant();
-            }
-
-            string tempPath = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N") + ".tmp");
-            try
-            {
-                string actualHash;
-                using (MemoryStream sourceStream = new MemoryStream(content))
-                {
-                    actualHash = InventoryCollector.StreamToFileAndComputeSha256(sourceStream, tempPath);
-                }
-
-                if (!String.Equals(actualHash, expectedHash, StringComparison.OrdinalIgnoreCase))
-                {
-                    return "expected hash " + expectedHash + " but got " + actualHash;
-                }
-
-                byte[] writtenContent = File.ReadAllBytes(tempPath);
-                if (writtenContent.Length != content.Length)
-                {
-                    return "expected the destination file to contain " + content.Length + " bytes, found " + writtenContent.Length;
-                }
-                for (int i = 0; i < content.Length; i++)
-                {
-                    if (writtenContent[i] != content[i])
-                    {
-                        return "destination file content differs from the source stream at byte " + i;
-                    }
-                }
-                return null;
-            }
-            finally
-            {
-                try { File.Delete(tempPath); } catch { }
-            }
         }
 
         private static string TestApplySelfUpdateFromServerCoreReturnsSignatureRequiredWhenMissing()
@@ -4810,34 +3526,6 @@ namespace WindowsInventoryLite
             }
         }
 
-        private static string TestSaveLearnedStatePersistsWsusLastScanAtUtcKey()
-        {
-            string tempDir = Path.Combine(Path.GetTempPath(), "wil-selftest-learnedstate-wsuslastscan-" + Guid.NewGuid().ToString("N"));
-            try
-            {
-                Directory.CreateDirectory(tempDir);
-                ClientOptions options = new ClientOptions();
-                options.OutputPath = tempDir;
-                InventoryCollector collector = new InventoryCollector(options);
-
-                Dictionary<string, object> learned = new Dictionary<string, object>();
-                learned["wsusScannedCabHash"] = "abc123";
-                DateTime now = DateTime.UtcNow;
-                learned["wsusLastScanAtUtc"] = now.ToString("o");
-                collector.SaveLearnedState(learned);
-
-                Dictionary<string, object> reloaded = collector.LoadLearnedState();
-                if (!reloaded.ContainsKey("wsusLastScanAtUtc"))
-                {
-                    return "expected wsusLastScanAtUtc to round-trip through SaveLearnedState/LoadLearnedState";
-                }
-                return null;
-            }
-            finally
-            {
-                try { Directory.Delete(tempDir, true); } catch { }
-            }
-        }
 
         private static string TestApplyInventoryAckResponsePreservesUnrelatedLearnedFields()
         {
@@ -4873,36 +3561,6 @@ namespace WindowsInventoryLite
             }
         }
 
-        private static string TestApplyInventoryAckResponseReturnsIndependentFlagsForEachType()
-        {
-            ClientOptions options = new ClientOptions();
-            InventoryCollector collector = new InventoryCollector(options);
-
-            ForceImmediateCheckFlags bothTrue = collector.ApplyInventoryAckResponse("{\"status\":\"ok\",\"forceImmediateWindowsUpdateCheck\":true,\"forceImmediateThirdPartySoftwareCheck\":true}");
-            if (!bothTrue.WindowsUpdate || !bothTrue.ThirdPartySoftware)
-            {
-                return "expected both flags true when the ack sets both";
-            }
-
-            ForceImmediateCheckFlags onlyWindowsUpdate = collector.ApplyInventoryAckResponse("{\"status\":\"ok\",\"forceImmediateWindowsUpdateCheck\":true,\"forceImmediateThirdPartySoftwareCheck\":false}");
-            if (!onlyWindowsUpdate.WindowsUpdate || onlyWindowsUpdate.ThirdPartySoftware)
-            {
-                return "expected only WindowsUpdate true when the ack sets only that one - flags must be independent";
-            }
-
-            ForceImmediateCheckFlags neither = collector.ApplyInventoryAckResponse("{\"status\":\"ok\"}");
-            if (neither.WindowsUpdate || neither.ThirdPartySoftware)
-            {
-                return "expected both false when the ack has neither field";
-            }
-
-            ForceImmediateCheckFlags malformed = collector.ApplyInventoryAckResponse("not valid json");
-            if (malformed.WindowsUpdate || malformed.ThirdPartySoftware)
-            {
-                return "expected both false for a malformed ack response (must never throw)";
-            }
-            return null;
-        }
 
         private static string TestApplyConfigFromServerValidatesIntervalRange()
         {
@@ -4998,454 +3656,6 @@ namespace WindowsInventoryLite
             {
                 try { Directory.Delete(tempDir, true); } catch { }
             }
-        }
-
-        private static string TestWsusScannerShouldRescanCompares()
-        {
-            if (!WsusScanner.ShouldRescan("abc123", "", null, 7, false))
-            {
-                return "expected true when the client has never scanned (empty last-scanned hash)";
-            }
-            if (!WsusScanner.ShouldRescan("abc123", "def456", null, 7, false))
-            {
-                return "expected true when the hashes differ";
-            }
-            if (WsusScanner.ShouldRescan("abc123", "abc123", null, 7, false))
-            {
-                return "expected false when the hashes already match and no scan timestamp is on record (avoids an upgrade-day rescan storm)";
-            }
-            if (WsusScanner.ShouldRescan("", "abc123", null, 7, false))
-            {
-                return "expected false when the server has no cab configured (empty server hash), regardless of the client's own last-scanned hash";
-            }
-            if (WsusScanner.ShouldRescan("abc123", "abc123", DateTime.UtcNow.AddDays(-1), 7, false))
-            {
-                return "expected false when the hashes match and the last scan is well within the max age";
-            }
-            if (!WsusScanner.ShouldRescan("abc123", "abc123", DateTime.UtcNow.AddDays(-8), 7, false))
-            {
-                return "expected true when the hashes match but the last scan is older than the configured max age";
-            }
-            if (!WsusScanner.ShouldRescan("abc123", "xyz999", DateTime.UtcNow, 7, true))
-            {
-                return "expected true when force is set, regardless of hash or age";
-            }
-            if (WsusScanner.ShouldRescan("", "abc123", null, 7, true))
-            {
-                return "expected false even under force when the server has no cab configured at all - nothing to scan against";
-            }
-            return null;
-        }
-
-        private static string TestDownloadAndVerifyWsusCabSucceedsOnHashMatch()
-        {
-            string tempPath = Path.Combine(Path.GetTempPath(), "wil-selftest-cabverify-" + Guid.NewGuid().ToString("N") + ".cab");
-            try
-            {
-                byte[] fakeContent = Encoding.UTF8.GetBytes("fake cab content");
-                string expectedHash;
-                using (SHA256 sha256 = SHA256.Create())
-                {
-                    expectedHash = BitConverter.ToString(sha256.ComputeHash(fakeContent)).Replace("-", "").ToLowerInvariant();
-                }
-                Func<string, string, byte[]> fakeDownload = (url, token) => fakeContent;
-
-                bool result = DownloadAndVerifyWsusCab("https://server", "token", expectedHash, tempPath, fakeDownload);
-                if (!result)
-                {
-                    return "expected DownloadAndVerifyWsusCab to return true when the hash matches";
-                }
-                if (!File.Exists(tempPath) || !Encoding.UTF8.GetString(File.ReadAllBytes(tempPath)).Equals("fake cab content"))
-                {
-                    return "expected the cab file to be written with the downloaded bytes";
-                }
-                return null;
-            }
-            finally
-            {
-                try { File.Delete(tempPath); } catch { }
-            }
-        }
-
-        private static string TestDownloadAndVerifyWsusCabFailsOnHashMismatch()
-        {
-            string tempPath = Path.Combine(Path.GetTempPath(), "wil-selftest-cabverifybad-" + Guid.NewGuid().ToString("N") + ".cab");
-            try
-            {
-                Func<string, string, byte[]> fakeDownload = (url, token) => Encoding.UTF8.GetBytes("wrong content");
-                bool result = DownloadAndVerifyWsusCab("https://server", "token", "0000000000000000000000000000000000000000000000000000000000000000", tempPath, fakeDownload);
-                if (result)
-                {
-                    return "expected DownloadAndVerifyWsusCab to return false when the hash does not match";
-                }
-                if (File.Exists(tempPath))
-                {
-                    return "expected the cab file NOT to be written when hash verification fails";
-                }
-                return null;
-            }
-            finally
-            {
-                try { File.Delete(tempPath); } catch { }
-            }
-        }
-
-        private static string TestPostWsusScanResultsReturnsTrueAndPostsExpectedFieldsOnSuccess()
-        {
-            string capturedJson = null;
-            Func<string, string, string, string> fakePostJson = (url, json, token) =>
-            {
-                capturedJson = json;
-                return "{}";
-            };
-
-            List<Dictionary<string, object>> missingUpdates = new List<Dictionary<string, object>>();
-            Dictionary<string, object> oneUpdate = new Dictionary<string, object>();
-            oneUpdate["kb"] = "KB1234567";
-            missingUpdates.Add(oneUpdate);
-
-            bool result = PostWsusScanResults("https://server/api/v1/inventory", "token", "TEST-PC", "abc123", true, missingUpdates, fakePostJson);
-            if (!result)
-            {
-                return "expected PostWsusScanResults to return true when the injected postJson succeeds";
-            }
-            if (capturedJson == null)
-            {
-                return "expected postJson to be called with a JSON body";
-            }
-
-            JavaScriptSerializer serializer = new JavaScriptSerializer();
-            Dictionary<string, object> parsed = serializer.Deserialize<Dictionary<string, object>>(capturedJson);
-            if (!parsed.ContainsKey("computerName") || (string)parsed["computerName"] != "TEST-PC")
-            {
-                return "expected the posted JSON to contain computerName='TEST-PC', got: " + capturedJson;
-            }
-            if (!parsed.ContainsKey("cabHash") || (string)parsed["cabHash"] != "abc123")
-            {
-                return "expected the posted JSON to contain cabHash='abc123', got: " + capturedJson;
-            }
-            if (!parsed.ContainsKey("wuServiceAvailable") || !(bool)parsed["wuServiceAvailable"])
-            {
-                return "expected the posted JSON to contain wuServiceAvailable=true, got: " + capturedJson;
-            }
-            if (!parsed.ContainsKey("missingUpdates") || !(parsed["missingUpdates"] is ArrayList) || ((ArrayList)parsed["missingUpdates"]).Count != 1)
-            {
-                return "expected the posted JSON to contain a one-element missingUpdates array, got: " + capturedJson;
-            }
-            return null;
-        }
-
-        private static string TestPostWsusScanResultsReturnsFalseWhenPostJsonThrows()
-        {
-            Func<string, string, string, string> throwingPostJson = (url, json, token) =>
-            {
-                throw new InvalidOperationException("simulated HTTP failure");
-            };
-
-            bool result = PostWsusScanResults("https://server/api/v1/inventory", "token", "TEST-PC", "abc123", true, new List<Dictionary<string, object>>(), throwingPostJson);
-            if (result)
-            {
-                return "expected PostWsusScanResults to return false when the injected postJson throws";
-            }
-            return null;
-        }
-
-        private static string TestResolveInstallerLaunchDispatchesMsiToMsiexec()
-        {
-            string fileName;
-            string processArguments;
-            ResolveInstallerLaunch(".msi", @"C:\temp\pkg.msi", "/qn", out fileName, out processArguments);
-            if (fileName != "msiexec.exe")
-            {
-                return "expected .msi to dispatch to msiexec.exe, got: " + fileName;
-            }
-            if (processArguments != "/i \"C:\\temp\\pkg.msi\" /qn")
-            {
-                return "expected msiexec arguments to be '/i \"<path>\" <arguments>', got: " + processArguments;
-            }
-            return null;
-        }
-
-        private static string TestResolveInstallerLaunchDispatchesMsuToWusa()
-        {
-            string fileName;
-            string processArguments;
-            ResolveInstallerLaunch(".msu", @"C:\temp\KB1.msu", "/quiet", out fileName, out processArguments);
-            if (fileName != "wusa.exe")
-            {
-                return "expected .msu to dispatch to wusa.exe, got: " + fileName;
-            }
-            if (processArguments != "\"C:\\temp\\KB1.msu\" /quiet")
-            {
-                return "expected wusa arguments to be '\"<path>\" <arguments>', got: " + processArguments;
-            }
-            return null;
-        }
-
-        private static string TestResolveInstallerLaunchDispatchesCabToDism()
-        {
-            string fileName;
-            string processArguments;
-            ResolveInstallerLaunch(".cab", @"C:\temp\pkg.cab", "", out fileName, out processArguments);
-            if (fileName != "dism.exe")
-            {
-                return "expected .cab to dispatch to dism.exe, got: " + fileName;
-            }
-            if (processArguments != "/online /add-package /packagepath:\"C:\\temp\\pkg.cab\" ")
-            {
-                return "expected dism arguments to be '/online /add-package /packagepath:\"<path>\" <arguments>', got: " + processArguments;
-            }
-            return null;
-        }
-
-        private static string TestResolveInstallerLaunchDefaultsToDirectExecution()
-        {
-            string fileName;
-            string processArguments;
-            ResolveInstallerLaunch(".exe", @"C:\temp\setup.exe", "/S", out fileName, out processArguments);
-            if (fileName != @"C:\temp\setup.exe")
-            {
-                return "expected any other extension to launch the downloaded file directly, got: " + fileName;
-            }
-            if (processArguments != "/S")
-            {
-                return "expected arguments to pass through unchanged for direct execution, got: " + processArguments;
-            }
-            return null;
-        }
-
-        private static string TestResolveInstallerLaunchHandlesNullArguments()
-        {
-            string fileName;
-            string processArguments;
-            ResolveInstallerLaunch(".msi", @"C:\temp\pkg.msi", null, out fileName, out processArguments);
-            if (processArguments != "/i \"C:\\temp\\pkg.msi\" ")
-            {
-                return "expected a null arguments value to be treated as empty, got: " + processArguments;
-            }
-            return null;
-        }
-
-        private static string TestTryFindDangerousInstallerArgumentRejectsMsiPackageSelectionSwitches()
-        {
-            string[] dangerous = new string[] { "/i", "/a", "/x", "/j", "/p", "/uninstall", "/fpecms", "/f" };
-            foreach (string value in dangerous)
-            {
-                string reason;
-                if (!TryFindDangerousInstallerArgument(".msi", value, out reason))
-                {
-                    return "expected '" + value + "' to be rejected for a .msi installer";
-                }
-            }
-            return null;
-        }
-
-        private static string TestTryFindDangerousInstallerArgumentAcceptsLegitimateMsiArguments()
-        {
-            // /passive and /forcerestart both start with the same two
-            // characters as the repair switch ("/f...") or are otherwise
-            // easy to mis-flag with a naive prefix check - this is the
-            // regression test for that specific false-positive risk.
-            string[] legitimate = new string[] { "/qn", "/quiet", "/passive", "/norestart", "/forcerestart", "/promptrestart", "/l*v C:\\log.txt", "TRANSFORMS=x.mst ALLUSERS=1" };
-            foreach (string value in legitimate)
-            {
-                string reason;
-                if (TryFindDangerousInstallerArgument(".msi", value, out reason))
-                {
-                    return "expected legitimate argument '" + value + "' to be accepted for a .msi installer, got reason: " + reason;
-                }
-            }
-            return null;
-        }
-
-        private static string TestTryFindDangerousInstallerArgumentRejectsMsuPackageSelectionSwitches()
-        {
-            string[] dangerous = new string[] { "/uninstall", "/extract", "/extract:C:\\out" };
-            foreach (string value in dangerous)
-            {
-                string reason;
-                if (!TryFindDangerousInstallerArgument(".msu", value, out reason))
-                {
-                    return "expected '" + value + "' to be rejected for a .msu installer";
-                }
-            }
-            return null;
-        }
-
-        private static string TestTryFindDangerousInstallerArgumentAcceptsLegitimateMsuArguments()
-        {
-            string[] legitimate = new string[] { "/quiet", "/norestart", "/forcerestart", "/promptrestart" };
-            foreach (string value in legitimate)
-            {
-                string reason;
-                if (TryFindDangerousInstallerArgument(".msu", value, out reason))
-                {
-                    return "expected legitimate argument '" + value + "' to be accepted for a .msu installer, got reason: " + reason;
-                }
-            }
-            return null;
-        }
-
-        private static string TestTryFindDangerousInstallerArgumentRejectsCabPackageSelectionSwitches()
-        {
-            string[] dangerous = new string[] { "/packagepath:\\\\server\\share\\evil.cab", "/image:D:\\mount", "/add-package", "/remove-package" };
-            foreach (string value in dangerous)
-            {
-                string reason;
-                if (!TryFindDangerousInstallerArgument(".cab", value, out reason))
-                {
-                    return "expected '" + value + "' to be rejected for a .cab installer";
-                }
-            }
-            return null;
-        }
-
-        private static string TestTryFindDangerousInstallerArgumentAcceptsLegitimateCabArguments()
-        {
-            string[] legitimate = new string[] { "/quiet", "/norestart", "/logpath:C:\\dism.log" };
-            foreach (string value in legitimate)
-            {
-                string reason;
-                if (TryFindDangerousInstallerArgument(".cab", value, out reason))
-                {
-                    return "expected legitimate argument '" + value + "' to be accepted for a .cab installer, got reason: " + reason;
-                }
-            }
-            return null;
-        }
-
-        private static string TestTryFindDangerousInstallerArgumentNeverRejectsDirectExecution()
-        {
-            // Direct execution of the downloaded file has no "which
-            // package/image" switch convention to smuggle - the file that
-            // runs is always the one relativePath already resolved - so
-            // nothing is rejected here, even values that look alarming for
-            // the other installer types.
-            string[] values = new string[] { "/i /packagepath:x /add-package", "/S", "" };
-            foreach (string value in values)
-            {
-                string reason;
-                if (TryFindDangerousInstallerArgument(".exe", value, out reason))
-                {
-                    return "expected direct execution (.exe) to never reject any argument, got reason for '" + value + "': " + reason;
-                }
-            }
-            return null;
-        }
-
-        private static string TestTryFindDangerousInstallerArgumentHandlesNullOrEmpty()
-        {
-            string reason;
-            if (TryFindDangerousInstallerArgument(".msi", null, out reason))
-            {
-                return "expected null arguments to never be rejected";
-            }
-            if (TryFindDangerousInstallerArgument(".msi", "", out reason))
-            {
-                return "expected empty arguments to never be rejected";
-            }
-            return null;
-        }
-
-        private static string TestReportJobStartPostsExpectedFieldsAndReturnsTrueOnSuccess()
-        {
-            string capturedUrl = null;
-            string capturedJson = null;
-            Func<string, string, string, string> fakePostJson = (url, json, token) =>
-            {
-                capturedUrl = url;
-                capturedJson = json;
-                return "{}";
-            };
-
-            bool result = InventoryCollector.ReportJobStart("https://server/api/v1/inventory", "token", "TEST-PC", "windowsUpdate", "wu-1", "attempt-abc", fakePostJson);
-            if (!result)
-            {
-                return "expected ReportJobStart to return true when the injected postJson succeeds";
-            }
-            if (capturedUrl == null || capturedUrl.IndexOf("/api/v1/client/software-jobs/start", StringComparison.Ordinal) < 0)
-            {
-                return "expected the URL to target /api/v1/client/software-jobs/start, got: " + capturedUrl;
-            }
-
-            JavaScriptSerializer serializer = new JavaScriptSerializer();
-            Dictionary<string, object> parsed = serializer.Deserialize<Dictionary<string, object>>(capturedJson);
-            if ((string)parsed["computerName"] != "TEST-PC" || (string)parsed["catalogType"] != "windowsUpdate" || (string)parsed["id"] != "wu-1" || (string)parsed["attemptId"] != "attempt-abc")
-            {
-                return "expected the posted JSON to contain computerName/catalogType/id/attemptId exactly as passed in, got: " + capturedJson;
-            }
-            return null;
-        }
-
-        private static string TestReportJobStartReturnsFalseWhenPostJsonThrows()
-        {
-            Func<string, string, string, string> throwingPostJson = (url, json, token) => { throw new Exception("network down"); };
-            bool result = InventoryCollector.ReportJobStart("https://server/api/v1/inventory", "token", "TEST-PC", "windowsUpdate", "wu-1", "attempt-abc", throwingPostJson);
-            if (result)
-            {
-                return "expected ReportJobStart to return false when the injected postJson throws";
-            }
-            return null;
-        }
-
-        // Only the two "definitely do nothing" no-op paths are testable
-        // here without real I/O - see MaybeRunWsusScanCore's own comment.
-        // Both fakes below assert they are never invoked; a call into
-        // either would mean the no-op short-circuit failed.
-        private static string TestMaybeRunWsusScanCoreNoOpsWhenHashEmptyOrUnchanged()
-        {
-            bool scanWasCalled = false;
-            Func<string, List<Dictionary<string, object>>> fakeScan = cabPath => { scanWasCalled = true; return new List<Dictionary<string, object>>(); };
-            Func<bool> fakeIsWuauservRunning = () => true;
-            Func<string, string, bool> fakeDownloadAndVerifyCab = (hash, destPath) => true;
-            Func<string, bool, List<Dictionary<string, object>>, bool> fakePostResults = (hash, available, missing) => true;
-
-            bool ranWithEmptyHash = MaybeRunWsusScanCore("", "previous-hash", null, 7, false, fakeIsWuauservRunning, fakeScan, fakeDownloadAndVerifyCab, fakePostResults);
-            if (scanWasCalled || ranWithEmptyHash)
-            {
-                return "expected no scan when wsusCabHash is empty (no cab configured)";
-            }
-
-            bool ranWithUnchangedHash = MaybeRunWsusScanCore("same-hash", "same-hash", null, 7, false, fakeIsWuauservRunning, fakeScan, fakeDownloadAndVerifyCab, fakePostResults);
-            if (scanWasCalled || ranWithUnchangedHash)
-            {
-                return "expected no scan when wsusCabHash matches the last-scanned hash already";
-            }
-            return null;
-        }
-
-        private static string TestMaybeRunWsusScanCoreRunsWhenStaleByAgeEvenIfHashUnchanged()
-        {
-            bool scanRan = false;
-            Func<bool> fakeIsWuauservRunning = () => true;
-            Func<string, List<Dictionary<string, object>>> fakeScan = (cabPath) => { scanRan = true; return new List<Dictionary<string, object>>(); };
-            Func<string, string, bool> fakeDownloadAndVerifyCab = (hash, destPath) => true;
-            Func<string, bool, List<Dictionary<string, object>>, bool> fakePostResults = (hash, available, missing) => true;
-
-            bool ran = InventoryCollector.MaybeRunWsusScanCore("same-hash", "same-hash", DateTime.UtcNow.AddDays(-8), 7, false, fakeIsWuauservRunning, fakeScan, fakeDownloadAndVerifyCab, fakePostResults);
-
-            if (!ran || !scanRan)
-            {
-                return "expected a rescan to run when the hash is unchanged but the last scan exceeds the configured max age";
-            }
-            return null;
-        }
-
-        private static string TestMaybeRunWsusScanCoreRunsWhenForcedEvenIfFreshAndHashUnchanged()
-        {
-            bool scanRan = false;
-            Func<bool> fakeIsWuauservRunning = () => true;
-            Func<string, List<Dictionary<string, object>>> fakeScan = (cabPath) => { scanRan = true; return new List<Dictionary<string, object>>(); };
-            Func<string, string, bool> fakeDownloadAndVerifyCab = (hash, destPath) => true;
-            Func<string, bool, List<Dictionary<string, object>>, bool> fakePostResults = (hash, available, missing) => true;
-
-            bool ran = InventoryCollector.MaybeRunWsusScanCore("same-hash", "same-hash", DateTime.UtcNow, 7, true, fakeIsWuauservRunning, fakeScan, fakeDownloadAndVerifyCab, fakePostResults);
-
-            if (!ran || !scanRan)
-            {
-                return "expected a rescan to run when forced, even though the hash matches and the last scan is brand new";
-            }
-            return null;
         }
 
         // Test-only: the mathematical inverse of DecodeDigitalProductIdKey's
@@ -5697,8 +3907,6 @@ namespace WindowsInventoryLite
             return parts;
         }
 
-        // internal rather than private so SoftwareJobRunner can post job
-        // results through the same request shape the inventory report uses.
         internal static string PostJson(string url, string json, string token)
         {
             if (url.StartsWith("https:", StringComparison.OrdinalIgnoreCase))
@@ -5829,273 +4037,7 @@ namespace WindowsInventoryLite
             }
         }
 
-        // Copies sourceStream to destPath in fixed-size chunks and hashes
-        // the same chunks incrementally (TransformBlock/TransformFinalBlock)
-        // instead of buffering the whole thing in a byte[]/MemoryStream
-        // first. Extracted out of DownloadToFileAndComputeSha256 below so it
-        // can be exercised by a self-test with a plain MemoryStream - this
-        // project has no built-in test HTTP server to drive the real
-        // download path end to end.
-        internal static string StreamToFileAndComputeSha256(Stream sourceStream, string destPath)
-        {
-            using (SHA256 sha256 = SHA256.Create())
-            using (FileStream fileStream = new FileStream(destPath, FileMode.Create, FileAccess.Write))
-            {
-                byte[] readBuffer = new byte[81920];
-                int bytesRead;
-                while ((bytesRead = sourceStream.Read(readBuffer, 0, readBuffer.Length)) > 0)
-                {
-                    fileStream.Write(readBuffer, 0, bytesRead);
-                    // Hash algorithms treat TransformBlock as a pass-through:
-                    // it copies inputCount bytes from inputBuffer to
-                    // outputBuffer unchanged while folding them into the
-                    // running hash, so reusing readBuffer as both is safe.
-                    sha256.TransformBlock(readBuffer, 0, bytesRead, readBuffer, 0);
-                }
-                sha256.TransformFinalBlock(new byte[0], 0, 0);
-                return BitConverter.ToString(sha256.Hash).Replace("-", "").ToLowerInvariant();
-            }
-        }
-
-        // Same request setup as HttpGetBytes (HTTPS/TLS, X-Inventory-Token
-        // header, status-code check) but streams the response body straight
-        // to destPath and returns its SHA256 hex hash, instead of returning
-        // the whole body as a byte[]. A Windows Update .msu/.cab job
-        // download can be 0.5-1.5 GB - routine content for this catalog, not
-        // an edge case - so HttpGetBytes's whole-body-in-memory approach
-        // (fine for the small self-update payload it exists for) would risk
-        // OutOfMemoryException here, and anything near 2 GB would not fit in
-        // a byte[]/MemoryStream at all. Timeout matches the server's own
-        // DownloadBytesFromUrl/PerformWsusCabDownload choice for large-file
-        // downloads (300000ms / 5 minutes), not HttpGetBytes's own 60000ms,
-        // which is sized for the small self-update payload.
-        internal static string DownloadToFileAndComputeSha256(string url, string token, string destPath)
-        {
-            if (url.StartsWith("https:", StringComparison.OrdinalIgnoreCase))
-            {
-                ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072;
-            }
-
-            HttpWebRequest request = (HttpWebRequest)WebRequest.Create(url);
-            request.Method = "GET";
-            request.Timeout = 300000;
-
-            if (!String.IsNullOrEmpty(token))
-            {
-                request.Headers["X-Inventory-Token"] = token;
-            }
-
-            using (HttpWebResponse response = (HttpWebResponse)request.GetResponse())
-            {
-                if ((int)response.StatusCode < 200 || (int)response.StatusCode >= 300)
-                {
-                    throw new InvalidOperationException("Server returned HTTP " + (int)response.StatusCode);
-                }
-
-                using (Stream responseStream = response.GetResponseStream())
-                {
-                    return StreamToFileAndComputeSha256(responseStream, destPath);
-                }
-            }
-        }
-
-        // postJson is injected (production: the existing PostJson) so this
-        // is testable without a real HTTP call. Mirrors
-        // ApplySelfUpdateFromServerCore's own convention: the injected
-        // delegate throws on failure (PostJson throws InvalidOperationException
-        // on a non-2xx response), the caller catches and maps to a clean
-        // bool instead of letting a real HTTP failure propagate out of the
-        // poll cycle.
-        internal static bool PostWsusScanResults(string serverUrl, string token, string computerName, string cabHash, bool wuServiceAvailable, List<Dictionary<string, object>> missingUpdates, Func<string, string, string, string> postJson)
-        {
-            JavaScriptSerializer serializer = new JavaScriptSerializer();
-            Dictionary<string, object> body = new Dictionary<string, object>();
-            body["computerName"] = computerName;
-            body["cabHash"] = cabHash;
-            body["wuServiceAvailable"] = wuServiceAvailable;
-            body["missingUpdates"] = missingUpdates;
-            string json = serializer.Serialize(body);
-
-            string url = ToSoftwareRepositoryUrl(serverUrl, "/api/v1/client/wsus-scan-results");
-            try
-            {
-                postJson(url, json, token);
-                return true;
-            }
-            catch (Exception)
-            {
-                return false;
-            }
-        }
-
-        // Pure mapping from a downloaded installer file's extension to the
-        // process that should launch it - no I/O, no process creation.
-        // Pulled out of RunOneJob so it's unit-testable without actually
-        // launching msiexec/wusa/dism as a side effect of a self-test.
-        // internal rather than private so SoftwareJobRunner (a separate
-        // top-level class's nested type) can reuse it, matching GetString's
-        // own precedent for sharing logic across that boundary.
-        //
-        // UseShellExecute=false means CreateProcess loads FileName as a PE
-        // image, so only a real executable can be launched directly. Every
-        // other packaging format needs its own host process: .msi ->
-        // msiexec.exe, .msu (a cabinet the Windows Update stack installs) ->
-        // wusa.exe, .cab -> dism.exe. Without this dispatch an .msu/.cab
-        // entry - the Windows Updates catalog's own designed content - fails
-        // with "not a valid application for this OS platform" on every
-        // attempt.
-        internal static void ResolveInstallerLaunch(string extension, string localCopyPath, string arguments, out string fileName, out string processArguments)
-        {
-            if (String.Equals(extension, ".msi", StringComparison.OrdinalIgnoreCase))
-            {
-                fileName = "msiexec.exe";
-                processArguments = "/i \"" + localCopyPath + "\" " + (arguments ?? "");
-            }
-            else if (String.Equals(extension, ".msu", StringComparison.OrdinalIgnoreCase))
-            {
-                fileName = "wusa.exe";
-                processArguments = "\"" + localCopyPath + "\" " + (arguments ?? "");
-            }
-            else if (String.Equals(extension, ".cab", StringComparison.OrdinalIgnoreCase))
-            {
-                fileName = "dism.exe";
-                processArguments = "/online /add-package /packagepath:\"" + localCopyPath + "\" " + (arguments ?? "");
-            }
-            else
-            {
-                fileName = localCopyPath;
-                processArguments = arguments ?? "";
-            }
-        }
-
-        // Rejects a server-supplied installer `arguments` string that
-        // contains one of THIS installer's own "which package/image to act
-        // on" switches - a compromised server could otherwise smuggle an
-        // extra /i, /packagepath:, etc. into an admin-configured catalog
-        // entry's arguments field to redirect the install at a different
-        // file than the one relativePath already resolved and the
-        // software-repository confinement already validated. Scoped to each
-        // installer's own documented switches (verified against their real
-        // command-line syntax, not guessed) rather than a blanket character
-        // filter - legitimate admin-configured content (PROPERTY=value
-        // pairs, /quiet, /norestart, /log:path, values containing '=' or
-        // spaces) is never touched. Direct execution of the downloaded file
-        // itself (RunOneJob's "else" dispatch branch) has no such
-        // switch convention to smuggle - the file that ever runs is always
-        // the one relativePath already resolved - so nothing is rejected
-        // for that case.
-        internal static bool TryFindDangerousInstallerArgument(string extension, string arguments, out string reason)
-        {
-            reason = null;
-            if (String.IsNullOrEmpty(arguments))
-            {
-                return false;
-            }
-
-            string[] tokens = arguments.Split(new char[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries);
-
-            if (String.Equals(extension, ".msi", StringComparison.OrdinalIgnoreCase))
-            {
-                foreach (string token in tokens)
-                {
-                    if (token.Equals("/i", StringComparison.OrdinalIgnoreCase)
-                        || token.Equals("/a", StringComparison.OrdinalIgnoreCase)
-                        || token.Equals("/x", StringComparison.OrdinalIgnoreCase)
-                        || token.Equals("/j", StringComparison.OrdinalIgnoreCase)
-                        || token.Equals("/p", StringComparison.OrdinalIgnoreCase)
-                        || token.Equals("/uninstall", StringComparison.OrdinalIgnoreCase)
-                        || IsMsiexecRepairSwitch(token))
-                    {
-                        reason = "arguments must not contain msiexec's own package-selection switch '" + token + "' - it could redirect the install at a different package than the one already resolved from relativePath";
-                        return true;
-                    }
-                }
-            }
-            else if (String.Equals(extension, ".msu", StringComparison.OrdinalIgnoreCase))
-            {
-                foreach (string token in tokens)
-                {
-                    if (token.Equals("/uninstall", StringComparison.OrdinalIgnoreCase)
-                        || token.Equals("/extract", StringComparison.OrdinalIgnoreCase)
-                        || token.StartsWith("/extract:", StringComparison.OrdinalIgnoreCase))
-                    {
-                        reason = "arguments must not contain wusa's own '" + token + "' switch - /uninstall targets a different package and /extract writes arbitrary files to an admin-chosen destination";
-                        return true;
-                    }
-                }
-            }
-            else if (String.Equals(extension, ".cab", StringComparison.OrdinalIgnoreCase))
-            {
-                foreach (string token in tokens)
-                {
-                    if (token.Equals("/add-package", StringComparison.OrdinalIgnoreCase)
-                        || token.Equals("/remove-package", StringComparison.OrdinalIgnoreCase)
-                        || token.Equals("/packagepath", StringComparison.OrdinalIgnoreCase)
-                        || token.StartsWith("/packagepath:", StringComparison.OrdinalIgnoreCase)
-                        || token.Equals("/image", StringComparison.OrdinalIgnoreCase)
-                        || token.StartsWith("/image:", StringComparison.OrdinalIgnoreCase))
-                    {
-                        reason = "arguments must not contain dism's own '" + token + "' switch - dism accepts multiple /packagepath: values in one call, which could stage an extra, attacker-chosen package alongside the one already resolved from relativePath";
-                        return true;
-                    }
-                }
-            }
-
-            return false;
-        }
-
-        // msiexec's repair switch is "/f" optionally glued directly to one or
-        // more modifier letters (e.g. "/fpecms") with no separator -
-        // distinguished here from an unrelated switch that merely starts
-        // with the same two characters (e.g. "/forcerestart", a legitimate
-        // restart-behavior switch) by requiring every remaining character to
-        // be one of msiexec's documented repair modifiers.
-        private static bool IsMsiexecRepairSwitch(string token)
-        {
-            if (!token.StartsWith("/f", StringComparison.OrdinalIgnoreCase))
-            {
-                return false;
-            }
-            for (int i = 2; i < token.Length; i++)
-            {
-                if ("poecdaumsv".IndexOf(Char.ToLowerInvariant(token[i])) < 0)
-                {
-                    return false;
-                }
-            }
-            return true;
-        }
-
-        internal static bool ReportJobStart(string serverUrl, string token, string computerName, string catalogType, string id, string attemptId, Func<string, string, string, string> postJson)
-        {
-            JavaScriptSerializer serializer = new JavaScriptSerializer();
-            Dictionary<string, object> body = new Dictionary<string, object>();
-            body["computerName"] = computerName;
-            body["catalogType"] = catalogType;
-            body["id"] = id;
-            body["attemptId"] = attemptId;
-            string json = serializer.Serialize(body);
-
-            string url = ToSoftwareJobStartUrl(serverUrl);
-            try
-            {
-                postJson(url, json, token);
-                return true;
-            }
-            catch (Exception)
-            {
-                return false;
-            }
-        }
-
-        // options.ServerUrl is the full URL of the inventory ingestion
-        // endpoint (the install wizard asks the admin for exactly
-        // "https://server/api/v1/inventory"), so the sibling client endpoints
-        // are reached by swapping that suffix. A ServerUrl that does not end
-        // in the expected suffix is returned untouched: the resulting request
-        // fails and the caller's catch treats it as "no work this cycle",
-        // which is preferable to guessing at a base URL.
-        private static string ToSoftwareRepositoryUrl(string inventoryUrl, string suffix)
+        private static string ToClientApiUrl(string inventoryUrl, string suffix)
         {
             const string InventorySuffix = "/api/v1/inventory";
             if (!String.IsNullOrEmpty(inventoryUrl) && inventoryUrl.EndsWith(InventorySuffix, StringComparison.OrdinalIgnoreCase))
@@ -6107,7 +4049,7 @@ namespace WindowsInventoryLite
 
         internal static string ToEnrollUrl(string serverUrl)
         {
-            return ToSoftwareRepositoryUrl(serverUrl, "/api/v1/client/enroll");
+            return ToClientApiUrl(serverUrl, "/api/v1/client/enroll");
         }
 
         // Pure decision extracted out of CollectAndSave's own catch block so
@@ -6128,24 +4070,9 @@ namespace WindowsInventoryLite
                 && exceptionMessage.IndexOf("HTTP 401", StringComparison.Ordinal) >= 0;
         }
 
-        internal static string ToWindowsUpdateJobsUrl(string serverUrl)
-        {
-            return ToSoftwareRepositoryUrl(serverUrl, "/api/v1/client/windows-update-jobs?computerName=" + Uri.EscapeDataString(Environment.MachineName));
-        }
-
-        internal static string ToThirdPartySoftwareJobsUrl(string serverUrl)
-        {
-            return ToSoftwareRepositoryUrl(serverUrl, "/api/v1/client/third-party-software-jobs?computerName=" + Uri.EscapeDataString(Environment.MachineName));
-        }
-
-        internal static string ToSoftwareDownloadUrl(string serverUrl, string catalogType, string id)
-        {
-            return ToSoftwareRepositoryUrl(serverUrl, "/api/v1/client/software-download?catalogType=" + Uri.EscapeDataString(catalogType) + "&id=" + Uri.EscapeDataString(id));
-        }
-
         internal static string ToClientPackageUpdateDownloadUrl(string serverUrl, string target)
         {
-            return ToSoftwareRepositoryUrl(serverUrl, "/api/v1/client-package/update-download?target=" + Uri.EscapeDataString(target));
+            return ToClientApiUrl(serverUrl, "/api/v1/client-package/update-download?target=" + Uri.EscapeDataString(target));
         }
 
         // Builds an https variant of serverUrl on a different port (the
@@ -6181,14 +4108,6 @@ namespace WindowsInventoryLite
             }
         }
 
-        internal static string ToSoftwareJobResultsUrl(string serverUrl)
-        {
-            return ToSoftwareRepositoryUrl(serverUrl, "/api/v1/client/software-jobs/results");
-        }
 
-        internal static string ToSoftwareJobStartUrl(string serverUrl)
-        {
-            return ToSoftwareRepositoryUrl(serverUrl, "/api/v1/client/software-jobs/start");
-        }
     }
 }

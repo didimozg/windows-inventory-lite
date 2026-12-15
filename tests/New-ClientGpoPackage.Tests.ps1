@@ -37,28 +37,9 @@ Describe 'Windows Inventory Lite New-ClientGpoPackage generated .cmd content' {
         Set-Content -LiteralPath $script:FakeClientNet40Path -Value 'stub'
     }
 
-    # New-ClientGpoPackage.ps1 had no way to override the software-
-    # distribution poll interval at all - every GPO package it built
-    # silently used Deploy-ClientGpo.ps1's own default (6) regardless of
-    # what an admin configured, unlike the WinRM push path
-    # (Install-ClientWinRM.ps1), which already exposed
-    # -SoftwareCheckIntervalHours.
-    It 'threads -SoftwareCheckIntervalHours into the generated .cmd ARGS line' {
-        $outputPath = Join-Path -Path $TestDrive -ChildPath 'pkg-swci'
-        & $script:ScriptPath -ServerUrl 'https://server/api/v1/inventory' -SoftwareCheckIntervalHours 3 -OutputPath $outputPath -ClientNet35Path $script:FakeClientNet35Path -ClientNet40Path $script:FakeClientNet40Path
 
-        $cmdContent = Get-Content -LiteralPath (Join-Path -Path $outputPath -ChildPath 'Install-ClientGpo.cmd') -Raw
-        $cmdContent | Should -Match 'set SOFTWARE_CHECK_INTERVAL_HOURS=3'
-        $cmdContent | Should -Match '-SoftwareCheckIntervalHours %SOFTWARE_CHECK_INTERVAL_HOURS%'
-    }
 
-    It 'defaults -SoftwareCheckIntervalHours to 6 when not supplied' {
-        $outputPath = Join-Path -Path $TestDrive -ChildPath 'pkg-swci-default'
-        & $script:ScriptPath -ServerUrl 'https://server/api/v1/inventory' -OutputPath $outputPath -ClientNet35Path $script:FakeClientNet35Path -ClientNet40Path $script:FakeClientNet40Path
 
-        $cmdContent = Get-Content -LiteralPath (Join-Path -Path $outputPath -ChildPath 'Install-ClientGpo.cmd') -Raw
-        $cmdContent | Should -Match 'set SOFTWARE_CHECK_INTERVAL_HOURS=6'
-    }
 
     # Install-ClientGpo.cmd embeds the ingestion token in plaintext
     # (-Token "...") when one is configured, same as the server's own

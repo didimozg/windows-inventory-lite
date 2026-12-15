@@ -19,10 +19,6 @@ param(
     [int]$IntervalHours = 6,
 
     [Parameter()]
-    [ValidateRange(1, 24)]
-    [int]$SoftwareCheckIntervalHours = 6,
-
-    [Parameter()]
     [ValidateNotNullOrEmpty()]
     [string]$PackagePath,
 
@@ -189,7 +185,7 @@ function Invoke-RemoteDeploy {
         [string]$RemoteClientPath
     )
 
-    Invoke-Command -Session $Session -ScriptBlock $script:RemoteDeployScriptBlock -ArgumentList $RemoteDeployPath, $RemoteClientPath, $ServerUrl, $IntervalHours, $SoftwareCheckIntervalHours, $Token, ([bool]$Force), ([bool]$RequireHttpsSelfUpdate), ([bool]$AllowHttpSelfUpdateFallback), ([bool]$RequireSignedSelfUpdate)
+
 }
 
 # Defined as its own script-scope scriptblock (not inline at the
@@ -205,7 +201,7 @@ $script:RemoteDeployScriptBlock = {
         [string]$ClientPath,
         [string]$Url,
         [int]$Hours,
-        [int]$SoftwareHours,
+
         [string]$SharedToken,
         [bool]$ForceInstall,
         [bool]$RequireHttps,
@@ -214,19 +210,7 @@ $script:RemoteDeployScriptBlock = {
     )
 
     $arguments = @(
-        '-NoProfile',
-        '-ExecutionPolicy',
-        'Bypass',
-        '-File',
-        $DeployPath,
-        '-ServerUrl',
-        $Url,
-        '-IntervalHours',
-        ([string]$Hours),
-        '-SoftwareCheckIntervalHours',
-        ([string]$SoftwareHours),
-        '-PackageClientPath',
-        $ClientPath
+
     )
 
     if ($ForceInstall) {
@@ -267,16 +251,6 @@ $script:RemoteDeployScriptBlock = {
 $script:RemoveRemotePackageScriptBlock = {
     param([string]$Path)
 
-    # Inlined (not a called function, same reason as
-    # Uninstall-ClientWinRM.ps1's own $script:RemoveClientScriptBlock guard):
-    # this block runs in a separate remote runspace over WinRM, which cannot
-    # resolve functions defined in the local script. Only "starts with / and
-    # >= 2 segments" existed for the Linux side before this same fix (see
-    # docs/superpowers/plans/2026-09-04-security-hardening-batch.md) - this
-    # is the Windows-path-shaped twin of that fix: the value must resolve
-    # (after collapsing any ..\.\ segments via GetFullPath) to a real
-    # subdirectory under %ProgramData%\WindowsInventoryLite\, not just any
-    # path that happens to exist.
     $allowedRoot = [System.IO.Path]::GetFullPath((Join-Path -Path $env:ProgramData -ChildPath 'WindowsInventoryLite')).TrimEnd('\')
     $resolvedPath = [System.IO.Path]::GetFullPath($Path).TrimEnd('\')
     if (-not $resolvedPath.StartsWith("$allowedRoot\", [System.StringComparison]::OrdinalIgnoreCase)) {

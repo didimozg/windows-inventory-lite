@@ -44,19 +44,6 @@ function Get-ConfigValue {
     return $null
 }
 
-# installPath/contentPath/clientPackagePath/dataPath below all come from
-# server-config.json (an operator-supplied -ConfigPath), with no validation
-# before reaching Remove-Item -Recurse -Force further down - a malformed or
-# maliciously-crafted config could point one of them at C:\, C:\Windows, or
-# similar. Not reachable via any HTTP API today (none of these keys are
-# writable through SaveServerConfigValues - they're only ever set by
-# Install-Server.ps1 from its own install-time parameters), but the same
-# "not reachable today" reasoning already stopped being true once for this
-# project's Linux install-path field. This can't use the same
-# %ProgramData%-only allowlist the Windows client-side sinks use, since
-# -InstallPath is a documented, supported custom-path option for
-# Install-Server.ps1 (any real custom install must still be removable) -
-# a shape guard against known-catastrophic locations instead.
 function Test-IsPathSafeToRemove {
     param([string]$Path)
 

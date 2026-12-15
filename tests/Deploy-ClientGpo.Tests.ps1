@@ -133,15 +133,12 @@ Describe 'Windows Inventory Lite Deploy-ClientGpo client-data layout' {
         $command | Should -Match '--debug-log-path "C:\\ProgramData\\WindowsInventoryLite\\client-data\\_logs\\debug-client\.log"'
     }
 
-    It 'Get-DesiredServiceCommand emits --software-check-interval-hours alongside --interval-hours' {
-        $command = Get-DesiredServiceCommand -ServicePath 'C:\x\WindowsInventoryLiteClient.exe' -Url 'https://example.local/api/v1/inventory' -Hours 6 -SoftwareHours 12 -OutputDirectory 'C:\x' -DebugLogPath 'C:\x\_logs\debug-client.log'
-        $command | Should -Match '--interval-hours 6'
-        $command | Should -Match '--software-check-interval-hours 12'
-    }
 
-    It 'Get-DesiredServiceCommand defaults --software-check-interval-hours to 6 when not supplied' {
+
+    It 'Get-DesiredServiceCommand uses the reporting interval without retired job arguments' {
         $command = Get-DesiredServiceCommand -ServicePath 'C:\x\WindowsInventoryLiteClient.exe' -Url 'https://example.local/api/v1/inventory' -Hours 6 -OutputDirectory 'C:\x' -DebugLogPath 'C:\x\_logs\debug-client.log'
-        $command | Should -Match '--software-check-interval-hours 6'
+        $command | Should -Match '--interval-hours 6'
+        $command | Should -Not -Match '--software-check-interval-hours'
     }
 
     It 'Get-DesiredServiceCommand never embeds the ingestion token on the command line' {
@@ -165,15 +162,6 @@ Describe 'Windows Inventory Lite Deploy-ClientGpo client-data layout' {
         $legacyCommand | Should -Not -Be $newCommand
     }
 
-    # Get-ExeVersion switched from 2>&1 to 2>$null: $ErrorActionPreference =
-    # 'Stop' (set script-wide in Deploy-ClientGpo.ps1) combined with 2>&1 is
-    # documented elsewhere in this project (Install-ClientDebianSSH.ps1's
-    # Invoke-NativeAllowingStderr) as turning harmless native-command stderr
-    # text into a terminating error on some PowerShell engine versions - a
-    # returned $null here would make $packageVersion never equal
-    # $installedVersion, forcing a reinstall on every run. This fixture
-    # proves the fix: a real version on stdout plus a harmless stderr banner,
-    # clean exit code, and Get-ExeVersion still returns the real version.
     It 'Get-ExeVersion returns the real version even when the target also writes harmless text to stderr' {
         $fixturePath = Join-Path -Path $TestDrive -ChildPath 'fake-client-with-stderr-noise.cmd'
         Set-Content -LiteralPath $fixturePath -Value @(

@@ -1,44 +1,27 @@
 # Windows Inventory Lite
 
 [![Release](https://img.shields.io/github/v/release/didimozg/windows-inventory-lite?display_name=tag)](https://github.com/didimozg/windows-inventory-lite/releases)
-[![CI](https://github.com/didimozg/windows-inventory-lite/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/didimozg/windows-inventory-lite/actions/workflows/ci.yml)
+[![CI](https://img.shields.io/github/actions/workflow/status/didimozg/windows-inventory-lite/ci.yml?branch=feature/windows-inventory-only&label=CI)](https://github.com/didimozg/windows-inventory-lite/actions/workflows/ci.yml)
 [![License](https://img.shields.io/github/license/didimozg/windows-inventory-lite)](./LICENSE)
 
-> Проект сделан под личные потребности автора. Идея и контроль - автора. Реализация - ИИ Claude (Anthropic).
+Windows-сервер инвентаризации **2.0.0**, Windows-клиент **2.0.0**. Ветка `feature/windows-inventory-only` содержит инвентаризацию и управление Windows-агентом. Сервер и Windows-клиент используют единую версию проекта.
 
-![Windows Inventory Lite](./docs/images/logo.png)
+## Назначение
 
-Сервер **1.0.10** исправляет сохранение отчётов, загрузку CAB и обработку HTTP. Windows-клиент **0.18.2** исправляет одновременное обновление кеша настроек. Linux-клиент остаётся **0.3.0**. Версии клиентов меняются при изменении их функциональности.
+Клиент собирает аппаратные характеристики, сведения об ОС и установленном ПО, состояние активации и настроенные ключи лицензий. Сервер хранит JSON-отчёты и показывает разделы Clients, Hardware, Software и Licenses. Через AD он получает описания компьютеров и список машин для развёртывания агента.
 
-## Описание
-
-Windows Inventory Lite - легкий инструмент инвентаризации для небольших сетей на Windows и Linux, где полноценная система управления активами избыточна. Собирает данные об установленном ПО, аппаратных характеристиках, версии ОС и статусе активации Office на рабочих станциях, серверах Windows и хостах Debian/Ubuntu - всё через один web-дашборд.
-
-Сервер работает на .NET Framework 4.8; Windows-клиент имеет отдельные сборки для .NET Framework 3.5 и 4.0. Обе службы написаны на C#, без IIS, SQL Server, Python, Node.js и NuGet-пакетов. Linux-клиент - один статический бинарник на Go, отчитывающийся по HTTPS. Windows-клиенты разворачиваются через WinRM прямо из дашборда или через сценарий запуска компьютера в GPO; Linux-клиенты - по SSH из того же дашборда.
-
-## Что умеет
-
-- Собирает версию ОС, аппаратные данные (CPU, ОЗУ, накопители, USB-детект), список установленного ПО и статус активации Windows/Office с каждой отчитывающейся машины - и с Windows, и с Linux.
-- Автоматически определяет реальные ключи активации Windows и Office - без какой-либо настройки - через OEM-ключ прошивки, декодирование реестра или partial-ключ (последние 5 символов), смотря что доступно на машине. Ключ, совпадающий с известным общим (GVLK) ключом Microsoft, помечается бейджем KMS, а один и тот же ключ, найденный на нескольких машинах, показывается одной строкой со списком всех машин, а не десятком почти одинаковых записей.
-- Один дашборд показывает оба парка вместе: объединённая таблица Clients (с фильтром All/Windows/Linux и одной колонкой Status под все бейджи - устаревший отчёт, USB-накопитель, проблемы с токеном), общий раздел Hardware и общие сводные плитки - плюс таблица Software, карточка Security (клиенты с критичным пропущенным обновлением, топ клиентов и разбивка по важности) и отдельная таблица Services для Linux.
-- Устанавливает, обновляет и удаляет Windows-клиент через WinRM, а Linux-клиент - по SSH (ключ или пароль), прямо из дашборда, без захода на каждую машину вручную.
-- Опциональное развёртывание через GPO для парков Windows, где предпочитают сценарий запуска компьютера, а не push через WinRM.
-- Поставляет обновления Windows (включая обнаружение пропущенных KB через WSUS) и стороннее ПО как два независимых каталога, у каждого свой интервал проверки и своё окно установки.
-- Каталог лицензий на ПО (ключи шифруются при хранении), который ведётся вручную и привязывается к конкретным компьютерам - обнаруженный автоматически ключ можно одним кликом добавить в каталог, форма уже будет заполнена.
-- Опциональные HTTPS (сертификаты хранятся в собственном хранилище сервера, обратный прокси не нужен), вход через серверную сессию с блокировкой по IP после неудачных попыток, синхронизация описания компьютеров с Active Directory, импорт списка компьютеров из AD и токен приёма отчётов.
-
-Полный список параметров всех скриптов и ключей конфигурации - в [справочнике параметров](./docs/parameters-reference.md); что аутентифицируется, что шифруется при хранении и что проверить перед тем, как выставить сервер за пределы доверенной сети - в [модели угроз](./docs/threat-model.md).
+Сохранены установка и удаление Windows-агента через WinRM и GPO, плановые обновления агента и его самообновление. Инвентаризация установленного ПО работает. Из этой ветки удалены Linux-клиенты, SSH-развёртывание, WSUS, каталоги обновлений и установка стороннего ПО.
 
 ## Требования
 
-**Windows-клиент:** Windows 7/8/10/11, .NET Framework 3.5+, встроенный PowerShell.
-**Windows-сервер:** Windows Server или настольная Windows, .NET Framework 4.8, один TCP-порт под HTTP и опционально второй под HTTPS (по умолчанию 8080/8443).
-**Linux-клиент:** Debian или Ubuntu, amd64.
-**Машина сборки:** Windows с компилятором C# из .NET Framework и PowerShell 5.1+; Go нужен только для пересборки Linux-клиента из исходников (иначе в репозитории уже лежит готовый бинарник).
+- Сервер: Windows и .NET Framework 4.8.
+- Клиент: отдельные сборки для .NET Framework 3.5 и 4.0.
+- Машина установки и сборки: Windows PowerShell 5.1, встроенный компилятор C#; для службы и брандмауэра нужны права администратора.
+- Для развёртывания: WinRM либо сценарий запуска компьютера в GPO. IIS, база данных и сборка frontend не нужны.
 
 ## Быстрый старт
 
-На сервере нужны .NET Framework 4.8 и Windows PowerShell 5.1. Откройте PowerShell от администратора:
+В PowerShell от администратора:
 
 ```powershell
 .\src\Build-Server.ps1
@@ -47,53 +30,43 @@ $admin = Get-Credential -UserName 'inventory-admin' -Message 'Dashboard administ
 .\src\Install-Server.ps1 -ListenPrefix 'http://+:8080/' -OpenFirewall -Token $token -WebUsername $admin.UserName -WebPassword $admin.GetNetworkCredential().Password
 ```
 
-Откройте `http://<server>:8080/` и войдите с указанными данными администратора. Перед передачей паролей через недоверенную сеть настройте HTTPS. Если при установке не указаны учётные данные дашборда, первичная настройка доступна только с самого сервера через `http://localhost:8080/`.
+Откройте `http://<server>:8080/`. Перед передачей паролей через недоверенную сеть настройте HTTPS. Если учётные данные дашборда не заданы, первичная настройка доступна с самого сервера через `http://localhost:8080/`.
 
 На Windows-клиенте укажите тот же токен:
 
 ```powershell
 $token = Read-Host 'Server ingestion token'
-.\src\Install-Client.ps1 -ServerUrl 'http://<server>:8080/api/v1/inventory' -IntervalHours 6 -Token $token
+.\src\Install-Client.ps1 -ServerUrl 'http://<server>:8080/api/v1/inventory' -Token $token -IntervalHours 6
 ```
 
-Если опустить `-Token` при установке сервера, установщик создаст его автоматически. Клиент без токена получит HTTP 401. Возьмите настроенный токен в дашборде или используйте регистрацию клиентов. Интерактивная установка и удаление доступны через `.\src\Install-Wizard.ps1`; развёртывание Linux по SSH описано в [справочнике параметров](./docs/parameters-reference.md).
+Для GPO используйте `src/New-ClientGpoPackage.ps1` и `deploy/client/Deploy-ClientGpo.ps1`. Токен регистрации позволяет получить индивидуальный токен, не размещая общий токен в SYSVOL. Интерактивные сценарии установки и удаления доступны через `src/Install-Wizard.ps1`.
 
-## Работа с дашбордом
+## Настройки и переход на эту ветку
 
-Дашборд - однастраничное приложение с горизонтальной панелью сверху: **Dashboard** (сводные плитки, карточка Software, карточка Hardware и карточка Security - клиенты с критичным пропущенным обновлением, топ по числу пропущенных обновлений, разбивка по важности - всё для обоих парков), **Inventory** (выпадающий список: Clients, Hardware, Software (Windows), Services (Linux), Licenses - пассивная инвентаризация; Clients и Hardware объединяют обе платформы за фильтром All/Windows/Linux, у Clients одна колонка Status под все бейджи машины), **Operations** (выпадающий список: Agent Actions - вкладки Actions/Push & Schedule/Update Package в одном месте: установка и удаление по WinRM/SSH с режимом автоопределения, обновление устаревших клиентов, скачивание автономного пакета установки - и Software Catalog - каталоги Windows Updates и Third-Party Software, которые дашборд может поставить на клиенты, у Windows Updates свои подвкладки Missing updates/Catalog для обнаружения через WSUS), **History & Logs** (выпадающий список: Task History - Software Installs/Agent Push Jobs/WSUS Downloads - и System Logs - Ingestion Rejections и текстовый просмотрщик Debug-лога, у каждой своя кнопка "Clear log") и **Settings** (Server, Security, Credentials, Windows, Linux). Вход идёт через отдельную страницу логина и настоящую серверную сессию, а не через нативный диалог Basic Auth браузера - сам Basic Auth (`curl -u user:pass`) по-прежнему работает без изменений для скриптов и автоматизации.
+Настройки задаются параметрами установщиков, аргументами клиента и `server-config.json`. В `.env.example` перечислены переменные токенов клиента; dotenv-файлы приложение не загружает.
 
-В Inventory > Licenses три подвкладки: **Catalog** (каталог лицензий, который ведётся вручную, ключ каждой записи шифруется при хранении, привязка к компьютерам), **Sources** (места в реестре, где клиент ищет собственный ключ активации стороннего ПО - например, регистрацию инструмента подписи - ограничены веткой `SOFTWARE`), и **Keys** (все ключи активации Windows/Office, обнаруженные автоматически по парку - одна строка на уникальный ключ, бейдж KMS при совпадении с известным общим ключом Microsoft, полный список машин с этим ключом и кнопка «Add to licenses», открывающая форму добавления в Catalog уже заполненной этим ключом и списком машин).
+Удалённые API и фоновые задания больше не работают. Обновление не удаляет существующие каталоги данных. Старые параметры игнорируются, а установщик сервера исключает настройки удалённых функций при сохранении конфигурации. Windows-агенты следует обновить до 2.0.0. В ответе инвентаризации сохранено поле `config.update.version` вместе с версиями отдельных сборок, чтобы ранее установленные агенты могли обнаружить своё обновление.
 
-Дашборд опрашивает сервер каждые 30 секунд и обновляется на месте - сортировка, поиск и раскрытые строки не сбрасываются. Каждая таблица поддерживает сортировку по столбцам, поиск и экспорт в CSV (разделитель «;», UTF-8 BOM, открывается в Excel без танцев с кодировкой). Клик по компьютеру, названию ПО или группе оборудования раскрывает строку с деталями.
+Документация: [API](./docs/api-reference.md), [параметры](./docs/parameters-reference.md), [доступ и защита данных](./docs/threat-model.md), [подпись самообновлений](./docs/self-update-signing.md), [память сервера](./docs/server-memory.md), [история версий](./CHANGELOG.md). Записи CHANGELOG до 2.0.0 описывают полнофункциональные выпуски основной линии.
 
-## Скриншоты
+## Проверка
 
-Сделаны на тестовом экземпляре с вымышленными данными - реальных хостов, учётных данных и лицензионных ключей здесь нет.
+```powershell
+Import-Module Pester
+Invoke-Pester .\tests
+.\src\Build-Server.ps1
+.\build\WindowsInventoryLiteServer.exe --self-test
+.\build\WindowsInventoryLiteClient-net35.exe --self-test
+.\build\WindowsInventoryLiteClient-net40.exe --self-test
+node tests/dashboard-logic.test.js
+```
 
-![Обзор дашборда](./docs/screenshots/dashboard-overview.png)
-
-![Клиенты](./docs/screenshots/clients.png)
-
-![Объединённый раздел Hardware](./docs/screenshots/hardware-view.png)
-
-![Лицензии](./docs/screenshots/licenses.png)
-
-## Документация
-
-- [Справочник параметров и конфигурации](./docs/parameters-reference.md) - все параметры скриптов, ключи `server-config.json` и команды удаления.
-- [Справочник HTTP API](./docs/api-reference.md) - все эндпоинты сервера.
-- [Память сервера](./docs/server-memory.md) - потоковая передача CAB, поведение журналов при сбое диска и диагностика роста памяти; документ на английском.
-- [Модель угроз](./docs/threat-model.md) - активы, границы доверия, обязательные инварианты, известные риски, меры защиты и заметки по эксплуатации.
-- [CHANGELOG.md](./CHANGELOG.md) - полная история версий.
+Node.js и Pester нужны для разработки и тестов; установленным службам они не требуются. Файлы `.csproj` вызывают те же сценарии сборки и включают все C#-файлы.
 
 ## Лицензия
 
-[MIT License](./LICENSE). Copyright (c) 2026 didimozg.
+[MIT](./LICENSE). Copyright (c) 2026 didimozg.
 
 ## Благодарности
 
-Реализовано с помощью [Claude Code](https://claude.com/claude-code) (Anthropic), с использованием следующих сторонних наборов агентов и скилов в процессе разработки:
-
-- [obra/superpowers](https://github.com/obra/superpowers) - проработка идеи, планирование, subagent-driven development, систематическая отладка и процесс код-ревью.
-- [affaan-m/ECC](https://github.com/affaan-m/ECC) - паттерны API design, frontend design и verification-loop.
-- [anthropics/skills](https://github.com/anthropics/skills) - тестирование web-приложений через браузер.
+Исходный проект реализован с использованием [Claude Code](https://claude.com/claude-code), [obra/superpowers](https://github.com/obra/superpowers), [affaan-m/ECC](https://github.com/affaan-m/ECC) и [anthropics/skills](https://github.com/anthropics/skills). Исходные упоминания сохранены.

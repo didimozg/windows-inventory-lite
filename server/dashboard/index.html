@@ -1,11 +1,12 @@
-<!doctype html>
+<!DOCTYPE html>
+
 <html lang="en">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Windows Inventory Lite</title>
-  <link rel="icon" type="image/svg+xml" href="favicon.svg">
-  <script>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1" name="viewport"/>
+<title>Windows Inventory Lite</title>
+<link href="favicon.svg" rel="icon" type="image/svg+xml"/>
+<script>
     // Applied before styles.css loads so a saved dark preference doesn't
     // flash light first. app.js owns the matching toggleTheme logic.
     (function () {
@@ -15,1597 +16,908 @@
       }
     })();
   </script>
-  <link rel="stylesheet" href="styles.css">
+<link href="styles.css" rel="stylesheet"/>
 </head>
 <body>
-  <div class="app-shell">
-    <nav class="topnav" aria-label="Dashboard navigation">
-      <div class="brand" role="img" aria-label="Windows Inventory Lite">
-        <img class="brand-mark" src="brand-mark.png" alt="" aria-hidden="true">
-        <span class="brand-word">
-          <span class="brand-word-main">Windows Inventory</span>
-          <span class="brand-word-sub">Lite</span>
-        </span>
-      </div>
-      <button id="dashboardTab" class="topnav-item active" type="button">Dashboard</button>
-      <div class="topnav-dropdown">
-        <button id="inventoryDropdownButton" class="topnav-item" type="button" aria-haspopup="true" aria-expanded="false">Inventory <svg class="topnav-caret" viewBox="0 0 10 6" aria-hidden="true"><path d="M1 1 L5 5 L9 1"/></svg></button>
-        <div id="inventoryDropdownMenu" class="topnav-dropdown-menu hidden" role="menu">
-          <button id="clientsTab" class="topnav-dropdown-item" type="button" role="menuitem">Clients</button>
-          <button id="hardwareTab" class="topnav-dropdown-item" type="button" role="menuitem">Hardware</button>
-          <button id="softwareTab" class="topnav-dropdown-item" type="button" role="menuitem">Software (Windows)</button>
-          <button id="linuxServicesTab" class="topnav-dropdown-item" type="button" role="menuitem">Services (Linux)</button>
-          <button id="licensesTab" class="topnav-dropdown-item" type="button" role="menuitem">Licenses</button>
-        </div>
-      </div>
-      <div class="topnav-dropdown">
-        <button id="operationsDropdownButton" class="topnav-item" type="button" aria-haspopup="true" aria-expanded="false">Operations <span id="fleetActionsBadge" class="nav-badge hidden">0</span><span id="updatesBadge" class="nav-badge hidden">0</span><span id="linuxUpdatesBadge" class="nav-badge hidden">0</span><span id="softwarePushBadge" class="nav-badge hidden">0</span><svg class="topnav-caret" viewBox="0 0 10 6" aria-hidden="true"><path d="M1 1 L5 5 L9 1"/></svg></button>
-        <div id="operationsDropdownMenu" class="topnav-dropdown-menu hidden" role="menu">
-          <button id="agentActionsTab" class="topnav-dropdown-item" type="button" role="menuitem">Agent Actions</button>
-          <button id="softwareCatalogTab" class="topnav-dropdown-item" type="button" role="menuitem">Software Catalog</button>
-        </div>
-      </div>
-      <div class="topnav-dropdown">
-        <button id="historyLogsDropdownButton" class="topnav-item" type="button" aria-haspopup="true" aria-expanded="false">History &amp; Logs <svg class="topnav-caret" viewBox="0 0 10 6" aria-hidden="true"><path d="M1 1 L5 5 L9 1"/></svg></button>
-        <div id="historyLogsDropdownMenu" class="topnav-dropdown-menu hidden" role="menu">
-          <button id="taskHistoryTab" class="topnav-dropdown-item" type="button" role="menuitem">Task History</button>
-          <button id="systemLogsTab" class="topnav-dropdown-item" type="button" role="menuitem">System Logs</button>
-        </div>
-      </div>
-      <button id="settingsTab" class="topnav-item" type="button">Settings</button>
-      <div class="topnav-spacer"></div>
-      <span id="generatedAt" class="nav-status-text hidden">Waiting for inventory data.</span>
-      <span id="serverVersionBadge" class="nav-status-text">Server: unknown</span>
-      <button id="themeToggle" class="theme-toggle" type="button" title="Toggle color theme" aria-label="Toggle color theme">&#9790;</button>
-      <button id="logoutButton" class="logout-button" type="button" title="Log out">Log out</button>
-    </nav>
-
-    <div class="content-area">
-      <header id="topbar" class="topbar">
-        <input id="searchInput" type="search" placeholder="Filter computers, OS, Office, software, hardware">
-        <div id="osFilter" class="os-filter hidden" role="group" aria-label="Filter by platform">
-          <button type="button" class="os-filter-option active" data-os-filter="all">All</button>
-          <button type="button" class="os-filter-option" data-os-filter="windows">Windows</button>
-          <button type="button" class="os-filter-option" data-os-filter="linux">Linux</button>
-        </div>
-      </header>
-
-      <main>
-        <section id="dashboardView" aria-label="Dashboard">
-          <div id="dashboardTiles" class="summary dashboard-tiles">
-            <div class="card-hero"><span class="icon-chip" aria-hidden="true">#</span><span id="dashClientCount">0</span><small>Clients</small></div>
-            <div id="dashWindowsActivatedTile" class="card-glow tile-clickable" role="button" tabindex="0"><span class="icon-chip" aria-hidden="true"><svg viewBox="0 0 20 20"><path d="M5 10.5 L8.5 14 L15 6.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span id="dashWindowsActivated">0</span><small>Windows activated</small></div>
-            <div id="dashOfficeActivatedTile" class="card-glow tile-clickable" role="button" tabindex="0"><span class="icon-chip" aria-hidden="true"><svg viewBox="0 0 20 20"><path d="M5 10.5 L8.5 14 L15 6.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span id="dashOfficeActivated">0</span><small>Office activated</small></div>
-            <div id="dashStaleTile" class="card-glow tile-clickable" role="button" tabindex="0"><span class="icon-chip" aria-hidden="true">!</span><span id="dashStaleCount">0</span><small id="dashStaleLabel">Stale &gt;48h</small></div>
-            <div id="dashWuDisabledTile" class="card-glow tile-clickable" role="button" tabindex="0"><span class="icon-chip" aria-hidden="true">!</span><span id="dashWuDisabledCount">0</span><small>WU disabled</small></div>
-          </div>
-
-          <div class="dashboard-card card-glow">
-            <h2 class="settings-block-title">Software</h2>
-            <div class="summary dash-single-stat">
-              <div class="card-glow"><span id="dashLicenseCount">0</span><small>Licenses</small></div>
-            </div>
-            <div class="dash-chart-grid">
-              <div class="dash-chart">
-                <h3>OS versions</h3>
-                <div id="dashOsChart" class="bar-chart"></div>
-              </div>
-            </div>
-          </div>
-
-          <div class="dashboard-card card-glow">
-            <h2 class="settings-block-title">Hardware</h2>
-            <div id="dashUsbTile" class="summary dash-single-stat">
-              <div class="card-glow"><span id="dashUsbCount">0</span><small>Computers with USB storage</small></div>
-            </div>
-            <div class="dash-chart-grid">
-              <div class="dash-chart">
-                <h3>CPU models</h3>
-                <div id="dashCpuChart" class="bar-chart"></div>
-              </div>
-              <div class="dash-chart">
-                <h3>RAM</h3>
-                <div id="dashRamChart" class="bar-chart"></div>
-              </div>
-              <div class="dash-chart">
-                <h3>Storage type</h3>
-                <div id="dashStorageChart" class="bar-chart"></div>
-              </div>
-            </div>
-          </div>
-
-          <div class="dashboard-card card-glow">
-            <h2 class="settings-block-title">Security</h2>
-            <div class="summary dash-single-stat">
-              <div class="card-glow"><span id="dashCriticalKbClientCount">0</span><small>Clients with a Critical missing update</small></div>
-            </div>
-            <div class="dash-chart-grid">
-              <div class="dash-chart">
-                <h3>Top clients by missing updates</h3>
-                <div id="dashTopMissingUpdatesChart" class="bar-chart"></div>
-              </div>
-              <div class="dash-chart">
-                <h3>Missing updates by severity</h3>
-                <div id="dashMissingUpdatesSeverityChart" class="bar-chart"></div>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        <div id="settingsSubtabs" class="subtab-strip hidden" role="tablist" aria-label="Settings sections">
-          <button id="settingsSubtabServer" class="subtab-item" role="tab" type="button">Server</button>
-          <button id="settingsSubtabSecurity" class="subtab-item" role="tab" type="button">Security</button>
-          <button id="settingsSubtabCredentials" class="subtab-item" role="tab" type="button">Credentials</button>
-          <button id="settingsSubtabWindows" class="subtab-item" role="tab" type="button">Windows</button>
-          <button id="settingsSubtabLinux" class="subtab-item" role="tab" type="button">Linux</button>
-        </div>
-
-        <section id="serverSettingsView" class="install-panel card-glow hidden" aria-label="Server settings">
-          <div class="settings-block settings-card">
-            <h2 class="settings-block-title">Inventory</h2>
-            <div class="pkg-grid general-grid">
-              <label class="pkg-token-field">
+<div class="app-shell">
+<nav aria-label="Dashboard navigation" class="topnav">
+<div aria-label="Windows Inventory Lite" class="brand" role="img">
+<img alt="" aria-hidden="true" class="brand-mark" src="brand-mark.png"/>
+<span class="brand-word">
+<span class="brand-word-main">Windows Inventory</span>
+<span class="brand-word-sub">Lite</span>
+</span>
+</div>
+<button class="topnav-item active" id="dashboardTab" type="button">Dashboard</button>
+<div class="topnav-dropdown">
+<button aria-expanded="false" aria-haspopup="true" class="topnav-item" id="inventoryDropdownButton" type="button">Inventory <svg aria-hidden="true" class="topnav-caret" viewbox="0 0 10 6"><path d="M1 1 L5 5 L9 1"></path></svg></button>
+<div class="topnav-dropdown-menu hidden" id="inventoryDropdownMenu" role="menu">
+<button class="topnav-dropdown-item" id="clientsTab" role="menuitem" type="button">Clients</button>
+<button class="topnav-dropdown-item" id="hardwareTab" role="menuitem" type="button">Hardware</button>
+<button class="topnav-dropdown-item" id="softwareTab" role="menuitem" type="button">Software (Windows)</button>
+<button class="topnav-dropdown-item" id="licensesTab" role="menuitem" type="button">Licenses</button>
+</div>
+</div>
+<div class="topnav-dropdown">
+<button aria-expanded="false" aria-haspopup="true" class="topnav-item" id="operationsDropdownButton" type="button">Operations <span class="nav-badge hidden" id="fleetActionsBadge">0</span><span class="nav-badge hidden" id="updatesBadge">0</span><span class="nav-badge hidden" id="softwarePushBadge">0</span><svg aria-hidden="true" class="topnav-caret" viewbox="0 0 10 6"><path d="M1 1 L5 5 L9 1"></path></svg></button>
+<div class="topnav-dropdown-menu hidden" id="operationsDropdownMenu" role="menu">
+<button class="topnav-dropdown-item" id="agentActionsTab" role="menuitem" type="button">Agent Actions</button>
+</div>
+</div>
+<div class="topnav-dropdown">
+<button aria-expanded="false" aria-haspopup="true" class="topnav-item" id="historyLogsDropdownButton" type="button">History &amp; Logs <svg aria-hidden="true" class="topnav-caret" viewbox="0 0 10 6"><path d="M1 1 L5 5 L9 1"></path></svg></button>
+<div class="topnav-dropdown-menu hidden" id="historyLogsDropdownMenu" role="menu">
+<button class="topnav-dropdown-item" id="taskHistoryTab" role="menuitem" type="button">Task History</button>
+<button class="topnav-dropdown-item" id="systemLogsTab" role="menuitem" type="button">System Logs</button>
+</div>
+</div>
+<button class="topnav-item" id="settingsTab" type="button">Settings</button>
+<div class="topnav-spacer"></div>
+<span class="nav-status-text hidden" id="generatedAt">Waiting for inventory data.</span>
+<span class="nav-status-text" id="serverVersionBadge">Server: unknown</span>
+<button aria-label="Toggle color theme" class="theme-toggle" id="themeToggle" title="Toggle color theme" type="button">☾</button>
+<button class="logout-button" id="logoutButton" title="Log out" type="button">Log out</button>
+</nav>
+<div class="content-area">
+<header class="topbar" id="topbar">
+<input id="searchInput" placeholder="Filter computers, OS, Office, software, hardware" type="search"/>
+</header>
+<main>
+<section aria-label="Dashboard" id="dashboardView">
+<div class="summary dashboard-tiles" id="dashboardTiles">
+<div class="card-hero"><span aria-hidden="true" class="icon-chip">#</span><span id="dashClientCount">0</span><small>Clients</small></div>
+<div class="card-glow tile-clickable" id="dashWindowsActivatedTile" role="button" tabindex="0"><span aria-hidden="true" class="icon-chip"><svg viewbox="0 0 20 20"><path d="M5 10.5 L8.5 14 L15 6.5" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path></svg></span><span id="dashWindowsActivated">0</span><small>Windows activated</small></div>
+<div class="card-glow tile-clickable" id="dashOfficeActivatedTile" role="button" tabindex="0"><span aria-hidden="true" class="icon-chip"><svg viewbox="0 0 20 20"><path d="M5 10.5 L8.5 14 L15 6.5" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path></svg></span><span id="dashOfficeActivated">0</span><small>Office activated</small></div>
+<div class="card-glow tile-clickable" id="dashStaleTile" role="button" tabindex="0"><span aria-hidden="true" class="icon-chip">!</span><span id="dashStaleCount">0</span><small id="dashStaleLabel">Stale &gt;48h</small></div>
+</div>
+<div class="dashboard-card card-glow">
+<h2 class="settings-block-title">Software</h2>
+<div class="summary dash-single-stat">
+<div class="card-glow"><span id="dashLicenseCount">0</span><small>Licenses</small></div>
+</div>
+<div class="dash-chart-grid">
+<div class="dash-chart">
+<h3>OS versions</h3>
+<div class="bar-chart" id="dashOsChart"></div>
+</div>
+</div>
+</div>
+<div class="dashboard-card card-glow">
+<h2 class="settings-block-title">Hardware</h2>
+<div class="summary dash-single-stat" id="dashUsbTile">
+<div class="card-glow"><span id="dashUsbCount">0</span><small>Computers with USB storage</small></div>
+</div>
+<div class="dash-chart-grid">
+<div class="dash-chart">
+<h3>CPU models</h3>
+<div class="bar-chart" id="dashCpuChart"></div>
+</div>
+<div class="dash-chart">
+<h3>RAM</h3>
+<div class="bar-chart" id="dashRamChart"></div>
+</div>
+<div class="dash-chart">
+<h3>Storage type</h3>
+<div class="bar-chart" id="dashStorageChart"></div>
+</div>
+</div>
+</div>
+</section>
+<div aria-label="Settings sections" class="subtab-strip hidden" id="settingsSubtabs" role="tablist">
+<button class="subtab-item" id="settingsSubtabServer" role="tab" type="button">Server</button>
+<button class="subtab-item" id="settingsSubtabSecurity" role="tab" type="button">Security</button>
+<button class="subtab-item" id="settingsSubtabCredentials" role="tab" type="button">Credentials</button>
+<button class="subtab-item" id="settingsSubtabWindows" role="tab" type="button">Windows</button>
+</div>
+<section aria-label="Server settings" class="install-panel card-glow hidden" id="serverSettingsView">
+<div class="settings-block settings-card">
+<h2 class="settings-block-title">Inventory</h2>
+<div class="pkg-grid general-grid">
+<label class="pkg-token-field">
                 Stale threshold (hours)
-                <input id="generalStaleHours" type="number" min="1" max="8760" value="48">
-              </label>
-            </div>
-            <div class="pkg-grid general-grid">
-              <label class="check-label">
-                <input id="generalShowUsbStorageIndicator" type="checkbox" checked>
+                <input id="generalStaleHours" max="8760" min="1" type="number" value="48"/>
+</label>
+</div>
+<div class="pkg-grid general-grid">
+<label class="check-label">
+<input checked="" id="generalShowUsbStorageIndicator" type="checkbox"/>
                 Show USB storage indicator (Dashboard tile and Clients badge)
               </label>
-            </div>
-            <p class="cert-hint">Clients always report USB storage regardless of this setting - it only controls whether the Dashboard and Clients table surface it.</p>
-            <div class="pkg-buttons">
-              <button id="inventorySettingsSaveButton" class="primary-button" type="button">Save</button>
-            </div>
-            <div id="inventorySettingsMessage" class="pkg-message hidden"></div>
-          </div>
-          <div class="settings-block settings-card">
-            <h2 class="settings-block-title">Network</h2>
-            <div class="pkg-grid general-grid">
-              <label class="pkg-token-field">
+</div>
+<p class="cert-hint">Clients always report USB storage regardless of this setting - it only controls whether the Dashboard and Clients table surface it.</p>
+<div class="pkg-buttons">
+<button class="primary-button" id="inventorySettingsSaveButton" type="button">Save</button>
+</div>
+<div class="pkg-message hidden" id="inventorySettingsMessage"></div>
+</div>
+<div class="settings-block settings-card">
+<h2 class="settings-block-title">Network</h2>
+<div class="pkg-grid general-grid">
+<label class="pkg-token-field">
                 HTTP port
-                <input id="generalPort" type="number" min="1" max="65535" value="8080">
-              </label>
-              <label class="check-label">
-                <input id="generalEnableHttp" type="checkbox" checked>
+                <input id="generalPort" max="65535" min="1" type="number" value="8080"/>
+</label>
+<label class="check-label">
+<input checked="" id="generalEnableHttp" type="checkbox"/>
                 Enable HTTP
               </label>
-            </div>
-            <p class="cert-hint">Disabling HTTP is only possible while HTTPS is enabled and working - otherwise the dashboard would become unreachable. Changing the port or disabling HTTP disconnects this browser session; you'll need to reload the dashboard at the new address.</p>
-            <div class="pkg-grid general-grid">
-              <label class="pkg-token-field">
+</div>
+<p class="cert-hint">Disabling HTTP is only possible while HTTPS is enabled and working - otherwise the dashboard would become unreachable. Changing the port or disabling HTTP disconnects this browser session; you'll need to reload the dashboard at the new address.</p>
+<div class="pkg-grid general-grid">
+<label class="pkg-token-field">
                 HTTPS port
-                <input id="generalHttpsPort" type="number" min="1" max="65535" value="8443">
-              </label>
-              <label class="check-label">
-                <input id="generalUseHttps" type="checkbox">
+                <input id="generalHttpsPort" max="65535" min="1" type="number" value="8443"/>
+</label>
+<label class="check-label">
+<input id="generalUseHttps" type="checkbox"/>
                 Enable HTTPS (uses the certificate uploaded on the Certificate page)
               </label>
-            </div>
-            <p id="generalCertHint" class="cert-hint hidden"></p>
-            <div class="pkg-grid general-grid">
-              <label class="pkg-token-field">
+</div>
+<p class="cert-hint hidden" id="generalCertHint"></p>
+<div class="pkg-grid general-grid">
+<label class="pkg-token-field">
                 HSTS max-age (hours)
-                <input id="generalHstsMaxAgeHours" type="number" min="1" max="8760" value="24">
-              </label>
-              <label class="check-label">
-                <input id="generalHstsEnabled" type="checkbox">
+                <input id="generalHstsMaxAgeHours" max="8760" min="1" type="number" value="24"/>
+</label>
+<label class="check-label">
+<input id="generalHstsEnabled" type="checkbox"/>
                 Enable HSTS (Strict-Transport-Security, HTTPS responses only)
               </label>
-            </div>
-            <p class="cert-hint">HSTS tells browsers to only ever use HTTPS for this server, for the max-age duration - only sent on responses actually served over HTTPS. Off by default: a browser that has cached this can lock itself out of the dashboard for the full max-age if HTTPS is later disabled (e.g. during a certificate emergency). Start with a short max-age and only enable once HTTPS is stable.</p>
-            <div class="pkg-buttons">
-              <button id="networkSettingsSaveButton" class="primary-button" type="button">Save</button>
-            </div>
-            <div id="networkSettingsMessage" class="pkg-message hidden"></div>
-          </div>
-          <div class="settings-block settings-card">
-            <h2 class="settings-block-title">Outbound proxy</h2>
-            <p class="cert-hint">Used by server-initiated outbound downloads (currently: the WSUS cab downloader - see Settings &gt; Windows for its schedule/status). Leave the host blank to connect directly with no proxy.</p>
-            <div class="pkg-grid client-update-grid outbound-proxy-grid">
-              <label class="pkg-token-field">
-                Host
-                <input id="outboundProxyHost" type="text" placeholder="proxy.example.local">
-              </label>
-              <label class="pkg-token-field">
-                Port
-                <input id="outboundProxyPort" type="number" min="0" max="65535" placeholder="8080">
-              </label>
-              <label class="pkg-token-field">
-                Username (optional)
-                <input id="outboundProxyUsername" type="text" autocomplete="off">
-              </label>
-              <label class="pkg-token-field">
-                Password (optional)
-                <input id="outboundProxyPassword" type="password" autocomplete="new-password" placeholder="leave blank to keep the current one">
-              </label>
-              <div class="pkg-buttons">
-                <button id="outboundProxySaveButton" class="primary-button" type="button">Save</button>
-                <button id="outboundProxyClearButton" class="danger-button-ghost" type="button">Clear proxy settings</button>
-              </div>
-            </div>
-            <div id="outboundProxyMessage" class="pkg-message hidden"></div>
-          </div>
-          <div class="settings-block settings-card">
-            <h2 class="settings-block-title">Ingestion Token</h2>
-            <p id="ingestionTokenStatusText" class="pkg-status">Loading status...</p>
-            <label class="token-value-field">
+</div>
+<p class="cert-hint">HSTS tells browsers to only ever use HTTPS for this server, for the max-age duration - only sent on responses actually served over HTTPS. Off by default: a browser that has cached this can lock itself out of the dashboard for the full max-age if HTTPS is later disabled (e.g. during a certificate emergency). Start with a short max-age and only enable once HTTPS is stable.</p>
+<div class="pkg-buttons">
+<button class="primary-button" id="networkSettingsSaveButton" type="button">Save</button>
+</div>
+<div class="pkg-message hidden" id="networkSettingsMessage"></div>
+</div>
+<div class="settings-block settings-card">
+<h2 class="settings-block-title">Ingestion Token</h2>
+<p class="pkg-status" id="ingestionTokenStatusText">Loading status...</p>
+<label class="token-value-field">
               Current token
-              <input id="ingestionTokenValue" type="text" class="mono" readonly value="">
-            </label>
-            <label class="check-label ingestion-require-token-field">
-              <input id="generalRequireIngestionToken" type="checkbox" checked>
+              <input class="mono" id="ingestionTokenValue" readonly="" type="text" value=""/>
+</label>
+<label class="check-label ingestion-require-token-field">
+<input checked="" id="generalRequireIngestionToken" type="checkbox"/>
               Require ingestion token
             </label>
-            <label class="token-overlap-field">
+<label class="token-overlap-field">
               Token overlap (hours)
-              <input id="generalTokenOverlapHours" type="number" min="0" max="168" value="24">
-            </label>
-            <p class="cert-hint">How long the previous token keeps being accepted after Regenerate, so an already-installed client has time to learn the new one over its own next report. 0 = cut over immediately (the old behavior).</p>
-            <div class="pkg-buttons">
-              <button id="ingestionTokenSaveButton" class="primary-button" type="button">Save</button>
-              <button id="ingestionTokenRegenerateButton" class="danger-button" type="button">Regenerate</button>
-            </div>
-            <div id="ingestionTokenMessage" class="pkg-message hidden"></div>
-          </div>
-          <div class="settings-block settings-card">
-            <h2 class="settings-block-title">Enrollment Token</h2>
-            <p id="enrollmentTokenStatusText" class="pkg-status">Loading status...</p>
-            <label class="token-value-field">
+              <input id="generalTokenOverlapHours" max="168" min="0" type="number" value="24"/>
+</label>
+<p class="cert-hint">How long the previous token keeps being accepted after Regenerate, so an already-installed client has time to learn the new one over its own next report. 0 = cut over immediately (the old behavior).</p>
+<div class="pkg-buttons">
+<button class="primary-button" id="ingestionTokenSaveButton" type="button">Save</button>
+<button class="danger-button" id="ingestionTokenRegenerateButton" type="button">Regenerate</button>
+</div>
+<div class="pkg-message hidden" id="ingestionTokenMessage"></div>
+</div>
+<div class="settings-block settings-card">
+<h2 class="settings-block-title">Enrollment Token</h2>
+<p class="pkg-status" id="enrollmentTokenStatusText">Loading status...</p>
+<label class="token-value-field">
               Current token
-              <input id="enrollmentTokenValue" type="text" class="mono" readonly value="">
-            </label>
-            <p class="cert-hint">Bootstrap secret for a GPO-deployed client with no ingestion token yet - it calls the server once to obtain its own real per-machine token, instead of the shared ingestion token ever being embedded in <code>Install-ClientGpo.cmd</code> (readable by every domain computer on SYSVOL). Used by <code>New-ClientGpoPackage.ps1 -EnrollmentToken</code>.</p>
-            <div id="enrollmentTokenButtons" class="pkg-buttons">
-              <button id="enrollmentTokenRegenerateButton" class="danger-button" type="button">Regenerate</button>
-            </div>
-            <div id="enrollmentTokenMessage" class="pkg-message hidden"></div>
-            <div class="table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Computer name</th>
-                    <th>Enrolled (UTC)</th>
-                    <th>Revoke</th>
-                  </tr>
-                </thead>
-                <tbody id="clientTokensBody">
-                  <tr><td colspan="3" class="empty">Loading...</td></tr>
-                </tbody>
-              </table>
-            </div>
-          </div>
-          <div class="settings-block settings-card">
-            <h2 class="settings-block-title">Log retention &amp; Diagnostics</h2>
-            <div class="pkg-grid general-grid log-retention-grid">
-              <label class="pkg-token-field">
+              <input class="mono" id="enrollmentTokenValue" readonly="" type="text" value=""/>
+</label>
+<p class="cert-hint">Bootstrap secret for a GPO-deployed client with no ingestion token yet - it calls the server once to obtain its own real per-machine token, instead of the shared ingestion token ever being embedded in <code>Install-ClientGpo.cmd</code> (readable by every domain computer on SYSVOL). Used by <code>New-ClientGpoPackage.ps1 -EnrollmentToken</code>.</p>
+<div class="pkg-buttons" id="enrollmentTokenButtons">
+<button class="danger-button" id="enrollmentTokenRegenerateButton" type="button">Regenerate</button>
+</div>
+<div class="pkg-message hidden" id="enrollmentTokenMessage"></div>
+<div class="table-wrap">
+<table>
+<thead>
+<tr>
+<th>Computer name</th>
+<th>Enrolled (UTC)</th>
+<th>Revoke</th>
+</tr>
+</thead>
+<tbody id="clientTokensBody">
+<tr><td class="empty" colspan="3">Loading...</td></tr>
+</tbody>
+</table>
+</div>
+</div>
+<div class="settings-block settings-card">
+<h2 class="settings-block-title">Log retention &amp; Diagnostics</h2>
+<div class="pkg-grid general-grid log-retention-grid">
+<label class="pkg-token-field">
                 Client action log retention (days)
-                <input id="generalInstallLogRetentionDays" type="number" min="1" max="3650" value="30">
-              </label>
-              <label class="pkg-token-field">
+                <input id="generalInstallLogRetentionDays" max="3650" min="1" type="number" value="30"/>
+</label>
+<label class="pkg-token-field">
                 Ingestion rejection log retention (days)
-                <input id="generalIngestionRejectionLogRetentionDays" type="number" min="1" max="3650" value="30">
-              </label>
-              <label class="pkg-token-field">
-                Software job log retention (days)
-                <input id="generalSoftwareJobAttemptLogRetentionDays" type="number" min="1" max="3650" value="90">
-              </label>
-            </div>
-            <div class="pkg-grid general-grid log-retention-grid">
-              <label class="pkg-token-field">
+                <input id="generalIngestionRejectionLogRetentionDays" max="3650" min="1" type="number" value="30"/>
+</label>
+</div>
+<div class="pkg-grid general-grid log-retention-grid">
+<label class="pkg-token-field">
                 Ingestion rejection log max entries
-                <input id="generalIngestionRejectionLogMaxEntries" type="number" min="100" max="100000" value="5000">
-              </label>
-              <label class="pkg-token-field">
-                Software job log max entries
-                <input id="generalSoftwareJobAttemptLogMaxEntries" type="number" min="100" max="100000" value="5000">
-              </label>
-            </div>
-            <p class="cert-hint">How long each of these logs is kept before being cleaned up automatically (Installs and Software under History &amp; Logs &gt; Task History, Ingestion under History &amp; Logs &gt; System Logs).</p>
-            <div class="pkg-grid general-grid">
-              <label class="check-label">
-                <input id="generalDebugLogEnabled" type="checkbox">
+                <input id="generalIngestionRejectionLogMaxEntries" max="100000" min="100" type="number" value="5000"/>
+</label>
+</div>
+<p class="cert-hint">How long each of these logs is kept before being cleaned up automatically (Installs and Software under History &amp; Logs &gt; Task History, Ingestion under History &amp; Logs &gt; System Logs).</p>
+<div class="pkg-grid general-grid">
+<label class="check-label">
+<input id="generalDebugLogEnabled" type="checkbox"/>
                 Enable debug log
               </label>
-            </div>
-            <div class="pkg-grid general-grid log-retention-grid">
-              <label class="pkg-token-field">
+</div>
+<div class="pkg-grid general-grid log-retention-grid">
+<label class="pkg-token-field">
                 Debug log retention (days)
-                <input id="generalDebugLogRetentionDays" type="number" min="1" max="3650" value="7">
-              </label>
-              <label class="pkg-token-field">
+                <input id="generalDebugLogRetentionDays" max="3650" min="1" type="number" value="7"/>
+</label>
+<label class="pkg-token-field">
                 Debug log max size (MB)
-                <input id="generalDebugLogMaxSizeMb" type="number" min="1" max="100" step="0.1" value="10">
-              </label>
-            </div>
-            <p class="cert-hint">Writes a plain-text log of AD lookups, inventory-report traffic, and server errors to <code id="generalDebugLogPath" class="mono">-</code>. Off by default; only meant to be left on for the duration of a troubleshooting session. Oldest lines are dropped automatically once either cap above is exceeded.</p>
-            <div class="pkg-buttons">
-              <button id="logRetentionSaveButton" class="primary-button" type="button">Save</button>
-            </div>
-            <div id="logRetentionMessage" class="pkg-message hidden"></div>
-          </div>
-        </section>
-
-        <section id="generalStatusView" class="dashboard-card card-glow hidden" aria-label="Connection status">
-          <h2 class="settings-block-title">Connection status</h2>
-          <div class="status-grid">
-            <div class="status-row">
-              <span id="statusHttpDot" class="status-dot status-dot-off" aria-hidden="true"></span>
-              <span>HTTP<small id="statusHttpDetail" class="mono">-</small></span>
-            </div>
-            <div class="status-row">
-              <span id="statusHttpsDot" class="status-dot status-dot-off" aria-hidden="true"></span>
-              <span>HTTPS<small id="statusHttpsDetail" class="mono">-</small></span>
-            </div>
-            <div class="status-row">
-              <span id="statusCertDot" class="status-dot status-dot-off" aria-hidden="true"></span>
-              <span>Certificate<small id="statusCertDetail">-</small></span>
-            </div>
-          </div>
-          <p id="statusHttpCleartextWarning" class="status-warning hidden">HTTP is still reachable in cleartext on port <span id="statusHttpCleartextPort">-</span> alongside HTTPS - the dashboard and credentials can be served unencrypted there until it is turned off. This is a supported recovery path if HTTPS ever stops working, so leaving it on can be deliberate; disable it below once you have confirmed HTTPS is reachable from an actual client.</p>
-        </section>
-
-        <section id="windowsSettingsView" class="install-panel card-glow hidden" aria-label="Windows client settings">
-          <div class="settings-block settings-card">
-            <h2 class="settings-block-title">Active Directory</h2>
-            <div class="pkg-grid ad-sync-panel">
-              <label class="check-label">
-                <input id="generalAdDescriptionSyncEnabled" type="checkbox">
+                <input id="generalDebugLogMaxSizeMb" max="100" min="1" step="0.1" type="number" value="10"/>
+</label>
+</div>
+<p class="cert-hint">Writes a plain-text log of AD lookups, inventory-report traffic, and server errors to <code class="mono" id="generalDebugLogPath">-</code>. Off by default; only meant to be left on for the duration of a troubleshooting session. Oldest lines are dropped automatically once either cap above is exceeded.</p>
+<div class="pkg-buttons">
+<button class="primary-button" id="logRetentionSaveButton" type="button">Save</button>
+</div>
+<div class="pkg-message hidden" id="logRetentionMessage"></div>
+</div>
+</section>
+<section aria-label="Connection status" class="dashboard-card card-glow hidden" id="generalStatusView">
+<h2 class="settings-block-title">Connection status</h2>
+<div class="status-grid">
+<div class="status-row">
+<span aria-hidden="true" class="status-dot status-dot-off" id="statusHttpDot"></span>
+<span>HTTP<small class="mono" id="statusHttpDetail">-</small></span>
+</div>
+<div class="status-row">
+<span aria-hidden="true" class="status-dot status-dot-off" id="statusHttpsDot"></span>
+<span>HTTPS<small class="mono" id="statusHttpsDetail">-</small></span>
+</div>
+<div class="status-row">
+<span aria-hidden="true" class="status-dot status-dot-off" id="statusCertDot"></span>
+<span>Certificate<small id="statusCertDetail">-</small></span>
+</div>
+</div>
+<p class="status-warning hidden" id="statusHttpCleartextWarning">HTTP is still reachable in cleartext on port <span id="statusHttpCleartextPort">-</span> alongside HTTPS - the dashboard and credentials can be served unencrypted there until it is turned off. This is a supported recovery path if HTTPS ever stops working, so leaving it on can be deliberate; disable it below once you have confirmed HTTPS is reachable from an actual client.</p>
+</section>
+<section aria-label="Windows client settings" class="install-panel card-glow hidden" id="windowsSettingsView">
+<div class="settings-block settings-card">
+<h2 class="settings-block-title">Active Directory</h2>
+<div class="pkg-grid ad-sync-panel">
+<label class="check-label">
+<input id="generalAdDescriptionSyncEnabled" type="checkbox"/>
                 Sync Description from AD
               </label>
-              <div class="ad-sync-mode-row">
-                <label class="pkg-token-field">
+<div class="ad-sync-mode-row">
+<label class="pkg-token-field">
                   Sync mode
                   <select id="generalAdSyncMode">
-                    <option value="on-report">On inventory report</option>
-                    <option value="timer">Periodic timer</option>
-                  </select>
-                </label>
-                <label id="generalAdSyncIntervalField" class="pkg-token-field hidden">
+<option value="on-report">On inventory report</option>
+<option value="timer">Periodic timer</option>
+</select>
+</label>
+<label class="pkg-token-field hidden" id="generalAdSyncIntervalField">
                   Sync interval (hours)
-                  <input id="generalAdSyncIntervalHours" type="number" min="1" max="8760" value="24">
-                </label>
-              </div>
-            </div>
-            <div class="pkg-grid ad-identity-panel">
-              <label class="check-label">
-                <input id="generalAdSyncEnabled" type="checkbox">
+                  <input id="generalAdSyncIntervalHours" max="8760" min="1" type="number" value="24"/>
+</label>
+</div>
+</div>
+<div class="pkg-grid ad-identity-panel">
+<label class="check-label">
+<input id="generalAdSyncEnabled" type="checkbox"/>
                 Configure AD User
               </label>
-              <label class="pkg-token-field">
+<label class="pkg-token-field">
                 Domain
-                <input id="generalAdDomain" type="text" placeholder="leave blank to use the server's own domain">
-              </label>
-              <label class="check-label">
-                <input id="generalAdUseServiceIdentity" type="checkbox" checked>
+                <input id="generalAdDomain" placeholder="leave blank to use the server's own domain" type="text"/>
+</label>
+<label class="check-label">
+<input checked="" id="generalAdUseServiceIdentity" type="checkbox"/>
                 Use service account identity
               </label>
-              <label id="generalAdUsernameField" class="pkg-token-field hidden">
+<label class="pkg-token-field hidden" id="generalAdUsernameField">
                 AD username
-                <input id="generalAdUsername" type="text" autocomplete="off">
-              </label>
-              <label id="generalAdPasswordField" class="pkg-token-field hidden">
+                <input autocomplete="off" id="generalAdUsername" type="text"/>
+</label>
+<label class="pkg-token-field hidden" id="generalAdPasswordField">
                 AD password
-                <input id="generalAdPassword" type="password" autocomplete="new-password" placeholder="leave blank to keep the current password">
-              </label>
-              <label class="pkg-token-field">
+                <input autocomplete="new-password" id="generalAdPassword" placeholder="leave blank to keep the current password" type="password"/>
+</label>
+<label class="pkg-token-field">
                 Organizational Units (DN, one per line)
-                <textarea id="generalAdComputerImportOUs" rows="3" placeholder="OU=Workstations,OU=Site1,DC=corp,DC=example,DC=com"></textarea>
-              </label>
-            </div>
-            <p class="cert-hint">"Configure AD User" makes the domain/credentials below available to Client actions, Client updates, and AD Computer Import. "Sync Description from AD" additionally writes each computer's Active Directory description into its inventory record, read-only in the Clients table while it's on. Turn it off to edit Description manually instead - re-enabling it later overwrites any manual edits on the next sync. Reading the description attribute is allowed to any authenticated domain user by default AD ACLs, so the service account identity usually needs no special AD delegation.</p>
-            <div class="pkg-buttons">
-              <button id="adSettingsSaveButton" class="primary-button" type="button">Save</button>
-            </div>
-            <div id="adSettingsMessage" class="pkg-message hidden"></div>
-          </div>
-          <div class="settings-block settings-card">
-            <h3 class="settings-block-title">Install defaults</h3>
-            <p class="cert-hint">Pushed to every already-installed Windows client over its own next inventory report - no reinstall or re-push needed. Also used as the fallback for a client install request that doesn't specify its own interval.</p>
-            <div class="pkg-grid windows-defaults-grid">
-              <label class="pkg-token-field">
+                <textarea id="generalAdComputerImportOUs" placeholder="OU=Workstations,OU=Site1,DC=corp,DC=example,DC=com" rows="3"></textarea>
+</label>
+</div>
+<p class="cert-hint">"Configure AD User" makes the domain/credentials below available to Client actions, Client updates, and AD Computer Import. "Sync Description from AD" additionally writes each computer's Active Directory description into its inventory record, read-only in the Clients table while it's on. Turn it off to edit Description manually instead - re-enabling it later overwrites any manual edits on the next sync. Reading the description attribute is allowed to any authenticated domain user by default AD ACLs, so the service account identity usually needs no special AD delegation.</p>
+<div class="pkg-buttons">
+<button class="primary-button" id="adSettingsSaveButton" type="button">Save</button>
+</div>
+<div class="pkg-message hidden" id="adSettingsMessage"></div>
+</div>
+<div class="settings-block settings-card">
+<h3 class="settings-block-title">Install defaults</h3>
+<p class="cert-hint">Pushed to every already-installed Windows client over its own next inventory report - no reinstall or re-push needed. Also used as the fallback for a client install request that doesn't specify its own interval.</p>
+<div class="pkg-grid windows-defaults-grid">
+<label class="pkg-token-field">
                 Interval (hours)
-                <input id="windowsDefaultIntervalHours" type="number" min="1" max="24" value="6">
-              </label>
-              <label class="pkg-token-field">
-                Windows updates check interval (hours)
-                <input id="windowsUpdateCheckIntervalHours" type="number" min="1" max="24" value="6">
-              </label>
-              <label class="pkg-token-field">
-                Third-party software check interval (hours)
-                <input id="thirdPartySoftwareCheckIntervalHours" type="number" min="1" max="24" value="6">
-              </label>
-            </div>
-            <div class="pkg-buttons">
-              <button id="windowsInstallDefaultsSaveButton" class="primary-button" type="button">Save</button>
-            </div>
-            <div id="windowsInstallDefaultsMessage" class="pkg-message hidden"></div>
-          </div>
-          <div class="settings-block settings-card">
-            <h3 class="settings-block-title">Windows updates install window</h3>
-            <p class="cert-hint">Restricts when clients are allowed to actually install pending Windows Update/KB catalog jobs - does not change how often they check in. Times are UTC. Off by default (installs run as soon as a job is assigned, same as before this setting existed). The spread-out period gradually ramps up admission from 0% right when the window opens to 100% once that many minutes have passed, so a fleet whose clients happen to check in around the same moment doesn't all start installing at once. Make the window at least as wide as the check interval above (or shorter than the interval and clients will poll on a fixed schedule from their own service start - a narrower window can miss a machine's actual poll times entirely, deferring its jobs until its next poll happens to land inside the window).</p>
-            <label class="check-label software-install-window-toggle-field">
-              <input id="windowsUpdateInstallWindowEnabled" type="checkbox">
-              Restrict installs to a time window
-            </label>
-            <div id="windowsUpdateInstallWindowFields" class="pkg-grid windows-defaults-grid hidden">
-              <label class="pkg-token-field">
-                Window start (UTC)
-                <input id="windowsUpdateInstallWindowStartUtc" type="time" value="02:00">
-              </label>
-              <label class="pkg-token-field">
-                Window end (UTC)
-                <input id="windowsUpdateInstallWindowEndUtc" type="time" value="04:00">
-              </label>
-              <label class="pkg-token-field">
-                Spread-out period (minutes)
-                <input id="windowsUpdateInstallWindowJitterMinutes" type="number" min="0" max="1440" value="30">
-              </label>
-            </div>
-            <div class="pkg-buttons">
-              <button id="windowsUpdateInstallWindowSaveButton" class="primary-button" type="button">Save</button>
-            </div>
-            <div id="windowsUpdateInstallWindowMessage" class="pkg-message hidden"></div>
-          </div>
-          <div class="settings-block settings-card">
-            <h2 class="settings-block-title">WSUS offline scan file</h2>
-            <p id="wsusCabStatus" class="pkg-status">Loading WSUS cab status...</p>
-            <p class="cert-hint">Place wsusscn2.cab manually in the server's _wsus data folder, or configure automated download below. See docs/parameters-reference.md.</p>
-            <div class="pkg-grid client-update-schedule-panel">
-              <label class="pkg-token-field">
-                Download schedule
-                <select id="wsusScheduleMode">
-                  <option value="off">Off (manual only)</option>
-                  <option value="weekly">Weekly</option>
-                  <option value="monthly">Monthly</option>
-                </select>
-              </label>
-              <label id="wsusScheduleDayOfWeekField" class="pkg-token-field hidden">
-                Day of week
-                <select id="wsusScheduleDayOfWeek">
-                  <option value="0">Sunday</option>
-                  <option value="1">Monday</option>
-                  <option value="2">Tuesday</option>
-                  <option value="3">Wednesday</option>
-                  <option value="4">Thursday</option>
-                  <option value="5">Friday</option>
-                  <option value="6">Saturday</option>
-                </select>
-              </label>
-              <label id="wsusScheduleDayOfMonthField" class="pkg-token-field hidden">
-                Day of month
-                <input id="wsusScheduleDayOfMonth" type="number" min="1" max="31" value="1">
-              </label>
-              <label class="pkg-token-field">
-                Time (UTC)
-                <input id="wsusScheduleTimeUtc" type="text" placeholder="03:00">
-              </label>
-              <div class="pkg-buttons">
-                <button id="wsusScheduleSaveButton" class="primary-button" type="button">Save schedule</button>
-                <button id="wsusDownloadNowButton" class="export-button" type="button">Download now</button>
-              </div>
-            </div>
-            <div id="wsusScheduleMessage" class="pkg-message hidden"></div>
-          </div>
-          <div class="settings-block settings-card">
-            <h3 class="settings-block-title">Third-party software install window</h3>
-            <p class="cert-hint">Same as the Windows updates install window above, applied independently to third-party software catalog jobs.</p>
-            <label class="check-label software-install-window-toggle-field">
-              <input id="thirdPartySoftwareInstallWindowEnabled" type="checkbox">
-              Restrict installs to a time window
-            </label>
-            <div id="thirdPartySoftwareInstallWindowFields" class="pkg-grid windows-defaults-grid hidden">
-              <label class="pkg-token-field">
-                Window start (UTC)
-                <input id="thirdPartySoftwareInstallWindowStartUtc" type="time" value="02:00">
-              </label>
-              <label class="pkg-token-field">
-                Window end (UTC)
-                <input id="thirdPartySoftwareInstallWindowEndUtc" type="time" value="04:00">
-              </label>
-              <label class="pkg-token-field">
-                Spread-out period (minutes)
-                <input id="thirdPartySoftwareInstallWindowJitterMinutes" type="number" min="0" max="1440" value="30">
-              </label>
-            </div>
-            <div class="pkg-buttons">
-              <button id="thirdPartySoftwareInstallWindowSaveButton" class="primary-button" type="button">Save</button>
-            </div>
-            <div id="thirdPartySoftwareInstallWindowMessage" class="pkg-message hidden"></div>
-          </div>
-          <div class="settings-block settings-card">
-            <h3 class="settings-block-title">Client self-update</h3>
-            <label class="check-label windows-self-update-field">
-              <input id="windowsEnableClientSelfUpdate" type="checkbox">
+                <input id="windowsDefaultIntervalHours" max="24" min="1" type="number" value="6"/>
+</label>
+</div>
+<div class="pkg-buttons">
+<button class="primary-button" id="windowsInstallDefaultsSaveButton" type="button">Save</button>
+</div>
+<div class="pkg-message hidden" id="windowsInstallDefaultsMessage"></div>
+</div>
+<div class="settings-block settings-card">
+<h3 class="settings-block-title">Client self-update</h3>
+<label class="check-label windows-self-update-field">
+<input id="windowsEnableClientSelfUpdate" type="checkbox"/>
               Enable client self-update
             </label>
-            <p class="cert-hint">When on, an already-installed Windows client that reports an out-of-date version downloads the current build and applies it itself (stopping and restarting its own service via a one-time scheduled task) - no WinRM push required. Off by default. See docs/self-update-av-exclusions.md before enabling on a fleet with strict antivirus policy.</p>
-            <div class="pkg-buttons">
-              <button id="windowsSelfUpdateSaveButton" class="primary-button" type="button">Save</button>
-            </div>
-            <div id="windowsSelfUpdateMessage" class="pkg-message hidden"></div>
-          </div>
-        </section>
-
-        <section id="linuxSettingsView" class="install-panel card-glow hidden" aria-label="Linux client settings">
-          <div class="settings-block settings-card">
-            <h3 class="settings-block-title">Linux client targeting</h3>
-            <p class="cert-hint">When a Linux host reports several network interfaces, Client updates/actions picks the first IPv4 address it sees by default - not necessarily the one reachable from this server (e.g. a dedicated storage/cluster network reported ahead of the real LAN address). Set a preferred subnet to make that address win instead, regardless of its position in the report. Leave blank to keep the plain first-address behavior.</p>
-            <div class="pkg-grid client-update-grid">
-              <label class="pkg-token-field">
-                Preferred subnet (CIDR)
-                <input id="generalPreferredLinuxSubnet" type="text" placeholder="192.168.1.0/24">
-              </label>
-            </div>
-            <div class="pkg-buttons">
-              <button id="linuxTargetingSaveButton" class="primary-button" type="button">Save</button>
-            </div>
-            <div id="linuxTargetingMessage" class="pkg-message hidden"></div>
-          </div>
-          <div class="settings-block settings-card">
-            <h3 class="settings-block-title">Install defaults</h3>
-            <p class="cert-hint">Used by a Linux client install request that doesn't specify its own interval, status interval, or install path. Agent Actions &gt; Actions' Linux form currently always sends its own values, so these apply only to requests that omit them (e.g. a future automated install flow).</p>
-            <div class="pkg-grid linux-defaults-grid">
-              <label class="pkg-token-field">
-                Interval (hours)
-                <input id="linuxDefaultIntervalHours" type="number" min="1" max="24" value="6">
-              </label>
-              <label class="pkg-token-field">
-                Status check interval (minutes)
-                <input id="linuxDefaultStatusIntervalMinutes" type="number" min="1" max="1440" value="30">
-              </label>
-              <label class="pkg-token-field">
-                Install path
-                <input id="linuxDefaultInstallPath" type="text" value="/opt/windows-inventory-lite">
-              </label>
-            </div>
-            <div class="pkg-buttons">
-              <button id="linuxInstallDefaultsSaveButton" class="primary-button" type="button">Save</button>
-            </div>
-            <div id="linuxInstallDefaultsMessage" class="pkg-message hidden"></div>
-          </div>
-          <div class="settings-block settings-card">
-            <h3 class="settings-block-title">Client self-update</h3>
-            <label class="check-label linux-self-update-field">
-              <input id="linuxEnableClientSelfUpdate" type="checkbox">
-              Enable client self-update
-            </label>
-            <p class="cert-hint">When on, an already-installed Linux client that reports an out-of-date version downloads the current build and swaps its own binary between systemd-timer runs - no SSH push required. Off by default.</p>
-            <div class="pkg-buttons">
-              <button id="linuxSelfUpdateSaveButton" class="primary-button" type="button">Save</button>
-            </div>
-            <div id="linuxSelfUpdateMessage" class="pkg-message hidden"></div>
-          </div>
-        </section>
-
-        <section id="credentialsView" class="install-panel card-glow hidden" aria-label="Client update credentials">
-          <div class="settings-block credentials-merge-top">
-            <h2 class="settings-block-title">Windows Client update credentials</h2>
-            <p class="cert-hint">Used by Windows Client actions/updates pushes when "Global" WinRM credential source is selected on those pages. Leave password blank to keep the currently saved value.</p>
-            <div class="pkg-grid client-update-grid">
-              <label class="pkg-token-field">
+<p class="cert-hint">When on, an already-installed Windows client that reports an out-of-date version downloads the current build and applies it itself (stopping and restarting its own service via a one-time scheduled task) - no WinRM push required. Off by default. See docs/self-update-av-exclusions.md before enabling on a fleet with strict antivirus policy.</p>
+<div class="pkg-buttons">
+<button class="primary-button" id="windowsSelfUpdateSaveButton" type="button">Save</button>
+</div>
+<div class="pkg-message hidden" id="windowsSelfUpdateMessage"></div>
+</div>
+</section>
+<section aria-label="Client update credentials" class="install-panel card-glow hidden" id="credentialsView">
+<div class="settings-block credentials-merge-top">
+<h2 class="settings-block-title">Windows Client update credentials</h2>
+<p class="cert-hint">Used by Windows Client actions/updates pushes when "Global" WinRM credential source is selected on those pages. Leave password blank to keep the currently saved value.</p>
+<div class="pkg-grid client-update-grid">
+<label class="pkg-token-field">
                 Client update username
-                <input id="windowsCredsUsername" type="text" autocomplete="username" placeholder="DOMAIN\svc-account">
-              </label>
-              <label class="pkg-token-field">
+                <input autocomplete="username" id="windowsCredsUsername" placeholder="DOMAIN\svc-account" type="text"/>
+</label>
+<label class="pkg-token-field">
                 Client update password
-                <input id="windowsCredsPassword" type="password" autocomplete="new-password" placeholder="leave blank to keep the current one">
-              </label>
-              <div class="pkg-buttons">
-                <button id="windowsCredsSaveButton" class="primary-button" type="button">Save</button>
-                <button id="windowsCredsClearButton" class="danger-button-ghost" type="button">Delete saved credentials</button>
-              </div>
-            </div>
-            <div id="windowsCredsMessage" class="pkg-message hidden"></div>
-          </div>
-          <div class="settings-block">
-            <h2 class="settings-block-title">Software repository</h2>
-            <p class="cert-hint">The network share Windows clients pull software installers and OS patches from. Leave password blank to keep the currently saved value.</p>
-            <div class="pkg-grid client-update-grid software-repo-grid">
-              <label class="pkg-token-field">
-                Share path (UNC)
-                <input id="softwareRepoPath" type="text" placeholder="\\fileserver\software-repo">
-              </label>
-              <label class="pkg-token-field">
-                Share username
-                <input id="softwareRepoUsername" type="text" autocomplete="username" placeholder="DOMAIN\svc-share (optional)">
-              </label>
-              <label class="pkg-token-field">
-                Share password
-                <input id="softwareRepoPassword" type="password" autocomplete="new-password" placeholder="leave blank to keep the current one">
-              </label>
-              <label class="pkg-token-field">
-                Scan interval (minutes)
-                <input id="softwareRepoScanInterval" type="number" min="5" max="1440" value="60">
-              </label>
-              <div class="pkg-buttons">
-                <button id="softwareRepoSaveButton" class="primary-button" type="button">Save</button>
-                <button id="softwareRepoClearButton" class="danger-button-ghost" type="button">Delete saved credentials</button>
-              </div>
-            </div>
-            <div id="softwareRepoMessage" class="pkg-message hidden"></div>
-          </div>
-          <div class="settings-block credentials-merge-top">
-            <h2 class="settings-block-title">Linux Client update credentials</h2>
-            <p class="cert-hint">Used by Linux Client actions/updates pushes when "Stored Linux credentials" or "SSH key" auth mode is selected on those pages. Leave password blank to keep the currently saved value.</p>
-            <div class="pkg-grid client-update-grid linux-update-credentials-grid">
-              <label class="pkg-token-field">
-                Linux update username
-                <input id="linuxCredsUsername" type="text" autocomplete="username" placeholder="root">
-              </label>
-              <label class="pkg-token-field">
-                Linux update password
-                <input id="linuxCredsPassword" type="password" autocomplete="new-password" placeholder="leave blank to keep the current one">
-              </label>
-              <label class="pkg-token-field">
-                Global mode priority
-                <select id="linuxAuthPriority">
-                  <option value="key-first">SSH key first</option>
-                  <option value="password-first">Password first</option>
-                </select>
-              </label>
-              <div class="pkg-buttons">
-                <button id="linuxCredsSaveButton" class="primary-button" type="button">Save</button>
-                <button id="linuxCredsClearButton" class="danger-button-ghost" type="button">Delete saved credentials</button>
-              </div>
-            </div>
-            <p id="linuxSshToolsStatus" class="cert-hint">Checking plink.exe/pscp.exe status...</p>
-            <p class="cert-hint">"Global mode priority" only takes effect when both a password and an SSH key are saved - if only one is configured, that one is always used, same as before this setting existed. On a rejection specific to the primary method (wrong password, refused key), the other is tried automatically for that machine.</p>
-            <div id="linuxCredsMessage" class="pkg-message hidden"></div>
-          </div>
-          <div class="settings-block">
-            <h2 class="settings-block-title">SSH key</h2>
-            <p id="linuxSshKeyStatus" class="pkg-status">Loading SSH key status...</p>
-            <div class="pkg-grid pkg-grid-ssh-key">
-              <label class="pkg-url-field">
-                Private key file
-                <input id="linuxSshKeyFile" type="file">
-              </label>
-              <div class="pkg-buttons">
-                <button id="linuxSshKeyUploadButton" class="primary-button" type="button">Upload key</button>
-                <button id="linuxSshKeyDeleteButton" class="danger-button-ghost" type="button">Delete key</button>
-              </div>
-            </div>
-            <div id="linuxSshKeyMessage" class="pkg-message hidden"></div>
-          </div>
-        </section>
-
-        <section id="adminPasswordView" class="install-panel card-glow hidden" aria-label="Change admin password">
-          <p id="adminPasswordStatusText" class="pkg-status">Loading status...</p>
-          <div class="pkg-grid admin-password-grid">
-            <label class="pkg-token-field">
+                <input autocomplete="new-password" id="windowsCredsPassword" placeholder="leave blank to keep the current one" type="password"/>
+</label>
+<div class="pkg-buttons">
+<button class="primary-button" id="windowsCredsSaveButton" type="button">Save</button>
+<button class="danger-button-ghost" id="windowsCredsClearButton" type="button">Delete saved credentials</button>
+</div>
+</div>
+<div class="pkg-message hidden" id="windowsCredsMessage"></div>
+</div>
+</section>
+<section aria-label="Change admin password" class="install-panel card-glow hidden" id="adminPasswordView">
+<p class="pkg-status" id="adminPasswordStatusText">Loading status...</p>
+<div class="pkg-grid admin-password-grid">
+<label class="pkg-token-field">
               Username
-              <input id="adminUsername" type="text" autocomplete="username">
-            </label>
-            <label id="adminCurrentPasswordField" class="pkg-token-field">
+              <input autocomplete="username" id="adminUsername" type="text"/>
+</label>
+<label class="pkg-token-field" id="adminCurrentPasswordField">
               Current password
-              <input id="adminCurrentPassword" type="password" autocomplete="current-password">
-            </label>
-            <label class="pkg-token-field">
+              <input autocomplete="current-password" id="adminCurrentPassword" type="password"/>
+</label>
+<label class="pkg-token-field">
               New password
-              <input id="adminNewPassword" type="password" autocomplete="new-password">
-            </label>
-            <label class="pkg-token-field">
+              <input autocomplete="new-password" id="adminNewPassword" type="password"/>
+</label>
+<label class="pkg-token-field">
               Confirm new password
-              <input id="adminConfirmPassword" type="password" autocomplete="new-password">
-            </label>
-            <div class="pkg-buttons">
-              <button id="adminPasswordSaveButton" class="primary-button" type="button">Save</button>
-            </div>
-          </div>
-          <p class="cert-hint">Your browser may prompt for the new credentials on the next request after saving.</p>
-          <div id="adminPasswordMessage" class="pkg-message hidden"></div>
-          <div class="settings-block">
-            <h2 class="settings-block-title">Login lockout</h2>
-            <p class="cert-hint">After this many failed Basic Auth attempts from the same source IP within the counting window, that IP is blocked for the lockout duration - including correct-password attempts. Set threshold to 0 to disable.</p>
-            <div class="pkg-grid login-lockout-grid">
-              <label class="pkg-token-field">
+              <input autocomplete="new-password" id="adminConfirmPassword" type="password"/>
+</label>
+<div class="pkg-buttons">
+<button class="primary-button" id="adminPasswordSaveButton" type="button">Save</button>
+</div>
+</div>
+<p class="cert-hint">Your browser may prompt for the new credentials on the next request after saving.</p>
+<div class="pkg-message hidden" id="adminPasswordMessage"></div>
+<div class="settings-block">
+<h2 class="settings-block-title">Login lockout</h2>
+<p class="cert-hint">After this many failed Basic Auth attempts from the same source IP within the counting window, that IP is blocked for the lockout duration - including correct-password attempts. Set threshold to 0 to disable.</p>
+<div class="pkg-grid login-lockout-grid">
+<label class="pkg-token-field">
                 Failed attempts before lockout
-                <input id="loginLockoutThreshold" type="number" min="0" max="1000" value="10">
-              </label>
-              <label class="pkg-token-field">
+                <input id="loginLockoutThreshold" max="1000" min="0" type="number" value="10"/>
+</label>
+<label class="pkg-token-field">
                 Counting window (minutes)
-                <input id="loginLockoutWindowMinutes" type="number" min="1" max="1440" value="15">
-              </label>
-              <label class="pkg-token-field">
+                <input id="loginLockoutWindowMinutes" max="1440" min="1" type="number" value="15"/>
+</label>
+<label class="pkg-token-field">
                 Lockout duration (minutes)
-                <input id="loginLockoutDurationMinutes" type="number" min="1" max="1440" value="15">
-              </label>
-              <label class="pkg-token-field">
+                <input id="loginLockoutDurationMinutes" max="1440" min="1" type="number" value="15"/>
+</label>
+<label class="pkg-token-field">
                 Session lifetime (hours)
-                <input id="sessionLifetimeHours" type="number" min="1" max="720" value="12">
-              </label>
-              <div class="pkg-buttons">
-                <button id="loginLockoutSaveButton" class="primary-button" type="button">Save</button>
-              </div>
-            </div>
-            <div id="loginLockoutMessage" class="pkg-message hidden"></div>
-          </div>
-        </section>
-
-        <section id="certificateView" class="install-panel card-glow hidden" aria-label="Server certificate">
-          <p id="certStatus" class="pkg-status">Loading certificate status...</p>
-          <div class="pkg-buttons">
-            <button id="certDeleteButton" class="danger-button hidden" type="button">Delete installed certificate</button>
-          </div>
-          <div class="pkg-grid">
-            <label class="pkg-url-field">
+                <input id="sessionLifetimeHours" max="720" min="1" type="number" value="12"/>
+</label>
+<div class="pkg-buttons">
+<button class="primary-button" id="loginLockoutSaveButton" type="button">Save</button>
+</div>
+</div>
+<div class="pkg-message hidden" id="loginLockoutMessage"></div>
+</div>
+</section>
+<section aria-label="Server certificate" class="install-panel card-glow hidden" id="certificateView">
+<p class="pkg-status" id="certStatus">Loading certificate status...</p>
+<div class="pkg-buttons">
+<button class="danger-button hidden" id="certDeleteButton" type="button">Delete installed certificate</button>
+</div>
+<div class="pkg-grid">
+<label class="pkg-url-field">
               Certificate file (.pfx / .p12)
-              <input id="certFile" type="file" accept=".pfx,.p12">
-            </label>
-            <label class="pkg-token-field">
+              <input accept=".pfx,.p12" id="certFile" type="file"/>
+</label>
+<label class="pkg-token-field">
               Certificate password
-              <input id="certPassword" type="password" autocomplete="off">
-            </label>
-            <div class="pkg-buttons">
-              <button id="certUploadButton" class="primary-button" type="button">Upload</button>
-            </div>
-          </div>
-          <p class="cert-hint">Uploading only stages the certificate. Turn HTTPS on or off from Settings &gt; Server. The first upload travels over whatever transport is currently active - if the server is still plain HTTP, do this from a trusted network or the server console.</p>
-          <div id="certMessage" class="pkg-message hidden"></div>
-          <h2 class="cert-history-heading">Certificate history</h2>
-          <div class="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>Uploaded</th>
-                  <th>Subject</th>
-                  <th>Expires</th>
-                  <th>Thumbprint</th>
-                  <th>Risks</th>
-                  <th>Delete</th>
-                </tr>
-              </thead>
-              <tbody id="certHistoryBody"></tbody>
-            </table>
-          </div>
-        </section>
-
-        <div id="licensesSubtabs" class="subtab-strip hidden" role="tablist" aria-label="License sections">
-          <button id="licensesSubtabCatalog" class="subtab-item" role="tab" type="button">Catalog</button>
-          <button id="licensesSubtabSources" class="subtab-item" role="tab" type="button">Sources</button>
-          <button id="licensesSubtabKeys" class="subtab-item" role="tab" type="button">Keys</button>
-        </div>
-
-        <section id="licensesView" class="hidden" aria-label="License inventory">
-          <div class="view-toolbar">
-            <button id="licenseAddButton" class="primary-button" type="button">Add license</button>
-            <button id="exportLicensesBtn" class="export-button" type="button">Export CSV</button>
-          </div>
-          <div id="licenseForm" class="install-panel hidden" aria-label="License entry">
-            <div class="license-grid">
-              <label class="license-name-field">
+              <input autocomplete="off" id="certPassword" type="password"/>
+</label>
+<div class="pkg-buttons">
+<button class="primary-button" id="certUploadButton" type="button">Upload</button>
+</div>
+</div>
+<p class="cert-hint">Uploading only stages the certificate. Turn HTTPS on or off from Settings &gt; Server. The first upload travels over whatever transport is currently active - if the server is still plain HTTP, do this from a trusted network or the server console.</p>
+<div class="pkg-message hidden" id="certMessage"></div>
+<h2 class="cert-history-heading">Certificate history</h2>
+<div class="table-wrap">
+<table>
+<thead>
+<tr>
+<th>Uploaded</th>
+<th>Subject</th>
+<th>Expires</th>
+<th>Thumbprint</th>
+<th>Risks</th>
+<th>Delete</th>
+</tr>
+</thead>
+<tbody id="certHistoryBody"></tbody>
+</table>
+</div>
+</section>
+<div aria-label="License sections" class="subtab-strip hidden" id="licensesSubtabs" role="tablist">
+<button class="subtab-item" id="licensesSubtabCatalog" role="tab" type="button">Catalog</button>
+<button class="subtab-item" id="licensesSubtabSources" role="tab" type="button">Sources</button>
+<button class="subtab-item" id="licensesSubtabKeys" role="tab" type="button">Keys</button>
+</div>
+<section aria-label="License inventory" class="hidden" id="licensesView">
+<div class="view-toolbar">
+<button class="primary-button" id="licenseAddButton" type="button">Add license</button>
+<button class="export-button" id="exportLicensesBtn" type="button">Export CSV</button>
+</div>
+<div aria-label="License entry" class="install-panel hidden" id="licenseForm">
+<div class="license-grid">
+<label class="license-name-field">
                 Name
-                <input id="licenseName" type="text" list="softwareNameOptions" placeholder="Select or type a name">
-              </label>
-              <label class="license-version-field">
+                <input id="licenseName" list="softwareNameOptions" placeholder="Select or type a name" type="text"/>
+</label>
+<label class="license-version-field">
                 Version
-                <input id="licenseVersion" type="text" list="softwareVersionOptions" placeholder="Version">
-              </label>
-              <label class="license-key-field">
+                <input id="licenseVersion" list="softwareVersionOptions" placeholder="Version" type="text"/>
+</label>
+<label class="license-key-field">
                 License
-                <input id="licenseKey" type="text" placeholder="License type, k...">
-              </label>
-              <label class="license-comment-field">
+                <input id="licenseKey" placeholder="License type, k..." type="text"/>
+</label>
+<label class="license-comment-field">
                 Comment
-                <input id="licenseComment" type="text" placeholder="Free-form notes">
-              </label>
-            </div>
-            <div class="license-computers-field">
-              <label>
+                <input id="licenseComment" placeholder="Free-form notes" type="text"/>
+</label>
+</div>
+<div class="license-computers-field">
+<label>
                 Computers
                 <div class="chip-input-row">
-                  <input id="licenseComputerInput" type="text" placeholder="Type a computer name and press Enter">
-                  <button id="licenseComputerAddButton" class="export-button" type="button">Add</button>
-                </div>
-              </label>
-              <ul id="licenseComputersList" class="chip-list"></ul>
-            </div>
-            <div class="pkg-buttons license-buttons">
-              <button id="licenseSaveButton" class="primary-button" type="button">Save</button>
-              <button id="licenseCancelButton" class="export-button" type="button">Cancel</button>
-            </div>
-            <div id="licenseMessage" class="pkg-message hidden"></div>
-          </div>
-          <datalist id="softwareNameOptions"></datalist>
-          <datalist id="softwareVersionOptions"></datalist>
-          <div class="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th data-sort-table="licenses" data-sort-key="name" class="sortable">Name</th>
-                  <th data-sort-table="licenses" data-sort-key="version" class="sortable">Version</th>
-                  <th data-sort-table="licenses" data-sort-key="license" class="sortable">License</th>
-                  <th data-sort-table="licenses" data-sort-key="comment" class="sortable">Comment</th>
-                  <th>Computers</th>
-                  <th>Detected</th>
-                  <th>Edit</th>
-                  <th>Delete</th>
-                </tr>
-              </thead>
-              <tbody id="licensesBody"></tbody>
-            </table>
-          </div>
-        </section>
-
-        <section id="licenseKeySourcesView" class="hidden" aria-label="License key sources">
-          <div class="view-toolbar">
-            <button id="licenseKeySourceAddButton" class="primary-button" type="button">Add source</button>
-          </div>
-          <div id="licenseKeySourceForm" class="install-panel hidden" aria-label="License key source entry">
-            <div class="license-grid">
-              <label class="license-name-field">
+<input id="licenseComputerInput" placeholder="Type a computer name and press Enter" type="text"/>
+<button class="export-button" id="licenseComputerAddButton" type="button">Add</button>
+</div>
+</label>
+<ul class="chip-list" id="licenseComputersList"></ul>
+</div>
+<div class="pkg-buttons license-buttons">
+<button class="primary-button" id="licenseSaveButton" type="button">Save</button>
+<button class="export-button" id="licenseCancelButton" type="button">Cancel</button>
+</div>
+<div class="pkg-message hidden" id="licenseMessage"></div>
+</div>
+<datalist id="softwareNameOptions"></datalist>
+<datalist id="softwareVersionOptions"></datalist>
+<div class="table-wrap">
+<table>
+<thead>
+<tr>
+<th class="sortable" data-sort-key="name" data-sort-table="licenses">Name</th>
+<th class="sortable" data-sort-key="version" data-sort-table="licenses">Version</th>
+<th class="sortable" data-sort-key="license" data-sort-table="licenses">License</th>
+<th class="sortable" data-sort-key="comment" data-sort-table="licenses">Comment</th>
+<th>Computers</th>
+<th>Detected</th>
+<th>Edit</th>
+<th>Delete</th>
+</tr>
+</thead>
+<tbody id="licensesBody"></tbody>
+</table>
+</div>
+</section>
+<section aria-label="License key sources" class="hidden" id="licenseKeySourcesView">
+<div class="view-toolbar">
+<button class="primary-button" id="licenseKeySourceAddButton" type="button">Add source</button>
+</div>
+<div aria-label="License key source entry" class="install-panel hidden" id="licenseKeySourceForm">
+<div class="license-grid">
+<label class="license-name-field">
                 Product
-                <input id="licenseKeySourceProduct" type="text" placeholder="e.g. KriptoPro CSP">
-              </label>
-              <label class="license-version-field">
+                <input id="licenseKeySourceProduct" placeholder="e.g. KriptoPro CSP" type="text"/>
+</label>
+<label class="license-version-field">
                 Registry hive
                 <select id="licenseKeySourceRegistryHive">
-                  <option value="HKEY_LOCAL_MACHINE">HKEY_LOCAL_MACHINE</option>
-                  <option value="HKEY_CURRENT_USER">HKEY_CURRENT_USER</option>
-                </select>
-              </label>
-              <label class="license-key-field">
+<option value="HKEY_LOCAL_MACHINE">HKEY_LOCAL_MACHINE</option>
+<option value="HKEY_CURRENT_USER">HKEY_CURRENT_USER</option>
+</select>
+</label>
+<label class="license-key-field">
                 Registry path
-                <input id="licenseKeySourceRegistryPath" type="text" placeholder="SOFTWARE\WOW6432Node\...">
-              </label>
-              <label class="license-comment-field">
+                <input id="licenseKeySourceRegistryPath" placeholder="SOFTWARE\WOW6432Node\..." type="text"/>
+</label>
+<label class="license-comment-field">
                 Value name
-                <input id="licenseKeySourceValueName" type="text" placeholder="e.g. WLProductID">
-              </label>
-            </div>
-            <div class="pkg-buttons license-buttons">
-              <button id="licenseKeySourceSaveButton" class="primary-button" type="button">Save</button>
-              <button id="licenseKeySourceCancelButton" class="export-button" type="button">Cancel</button>
-            </div>
-            <div id="licenseKeySourceMessage" class="pkg-message hidden"></div>
-          </div>
-          <div class="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th data-sort-table="licenseKeySources" data-sort-key="product" class="sortable">Product</th>
-                  <th data-sort-table="licenseKeySources" data-sort-key="registryHive" class="sortable">Hive</th>
-                  <th data-sort-table="licenseKeySources" data-sort-key="registryPath" class="sortable">Registry path</th>
-                  <th data-sort-table="licenseKeySources" data-sort-key="valueName" class="sortable">Value name</th>
-                  <th>Edit</th>
-                  <th>Delete</th>
-                </tr>
-              </thead>
-              <tbody id="licenseKeySourcesBody"></tbody>
-            </table>
-          </div>
-        </section>
-
-        <section id="licensesKeysView" class="hidden" aria-label="Collected license keys">
-          <p class="cert-hint">Every license key collected across the fleet. Each key stays hidden until revealed - the real value is decrypted and fetched only when you click "show" on that row.</p>
-          <div class="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th data-sort-table="licensesKeys" data-sort-key="product" class="sortable">Product</th>
-                  <th>Key</th>
-                  <th data-sort-table="licensesKeys" data-sort-key="computer" class="sortable">Clients</th>
-                  <th>Catalog</th>
-                </tr>
-              </thead>
-              <tbody id="licensesKeysBody"></tbody>
-            </table>
-          </div>
-          <div id="licensesKeysPager" class="pager"></div>
-        </section>
-
-        <div id="softwareCatalogSubtabs" class="subtab-strip hidden" role="tablist" aria-label="Software catalog sections">
-          <button id="softwareCatalogSubtabWindowsUpdates" class="subtab-item" role="tab" type="button">Windows updates</button>
-          <button id="softwareCatalogSubtabThirdParty" class="subtab-item" role="tab" type="button">Third-party software</button>
-        </div>
-
-        <div id="windowsUpdatesSubtabs" class="subtab-strip hidden" role="tablist" aria-label="Windows updates sections">
-          <button id="windowsUpdatesSubtabMissing" class="subtab-item" role="tab" type="button">Missing updates</button>
-          <button id="windowsUpdatesSubtabCatalog" class="subtab-item" role="tab" type="button">Catalog</button>
-        </div>
-
-        <section id="windowsUpdatesMissingView" class="hidden" aria-label="Missing Windows updates">
-          <div class="missing-updates-filters">
-            <input id="windowsUpdatesMissingSearch" type="search" placeholder="Filter by KB ID or title">
-            <select id="windowsUpdatesMissingSeverityFilter">
-              <option value="">All severities</option>
-              <option value="Critical">Critical</option>
-              <option value="Important">Important</option>
-              <option value="Moderate">Moderate</option>
-              <option value="Low">Low</option>
-              <option value="__none__">Unspecified</option>
-            </select>
-            <select id="windowsUpdatesMissingMachineFilter">
-              <option value="">All machines</option>
-            </select>
-          </div>
-          <div class="table-wrap">
-            <table>
-              <thead><tr>
-                <th data-sort-table="windowsUpdatesMissing" data-sort-key="kbId" class="sortable">KB ID</th>
-                <th data-sort-table="windowsUpdatesMissing" data-sort-key="title" class="sortable">Title</th>
-                <th data-sort-table="windowsUpdatesMissing" data-sort-key="severity" class="sortable">Severity</th>
-                <th data-sort-table="windowsUpdatesMissing" data-sort-key="machineCount" class="sortable">Machines</th>
-                <th>Action</th>
-              </tr></thead>
-              <tbody id="windowsUpdatesMissingBody"></tbody>
-            </table>
-          </div>
-        </section>
-
-        <section id="windowsUpdatesView" class="hidden" aria-label="Windows updates catalog">
-          <div class="view-toolbar">
-            <input id="windowsUpdatesCatalogSearch" type="search" class="windows-update-catalog-search" placeholder="Filter by name or file path">
-            <button id="windowsUpdateAddButton" class="primary-button" type="button">Add entry</button>
-            <button id="windowsUpdateScanButton" class="export-button" type="button">Refresh discovered files</button>
-          </div>
-          <div id="windowsUpdateDiscoveredMessage" class="pkg-message hidden"></div>
-          <div class="settings-block">
-            <label class="check-label windows-update-auto-create-field">
-              <input id="windowsUpdateAutoCreateEnabled" type="checkbox">
-              Automatically add matched updates to the catalog and start installing
-            </label>
-            <label class="check-label windows-update-critical-only-field">
-              <input id="windowsUpdateAutoCreateCriticalOnlyEnabled" type="checkbox">
-              Only for Critical severity KBs
-            </label>
-            <p class="cert-hint">When on, a discovered .msu file with a successfully detected, non-conflicting KB that isn't already catalogued gets a new catalog entry created automatically on the next scan - and, through the existing Missing-KB targeting, installs start on affected machines with no manual review. Off by default. A conflict (two files, same KB) is never auto-resolved. "Only for Critical severity KBs" doesn't change what gets catalogued - it only restricts which machines actually receive the install, to those whose own scan reports the KB as Critical severity.</p>
-            <div class="pkg-buttons">
-              <button id="windowsUpdateAutoCreateSaveButton" class="primary-button" type="button">Save</button>
-            </div>
-            <div id="windowsUpdateAutoCreateMessage" class="pkg-message hidden"></div>
-          </div>
-          <div class="table-wrap">
-            <table>
-              <thead><tr><th>Discovered file</th><th>Detected KB</th><th>Add to catalog</th></tr></thead>
-              <tbody id="windowsUpdateDiscoveredBody"></tbody>
-            </table>
-          </div>
-          <div id="windowsUpdateForm" class="install-panel hidden" aria-label="Windows update entry">
-            <div class="license-grid">
-              <label class="license-name-field">
-                Name
-                <input id="windowsUpdateName" type="text">
-              </label>
-              <label class="license-key-field">
-                File path in share
-                <input id="windowsUpdateRelativePath" type="text" placeholder="windows-updates\kb5001716.msu">
-              </label>
-              <label class="license-comment-field">
-                Arguments
-                <input id="windowsUpdateArguments" type="text">
-              </label>
-              <label class="license-name-field">
-                Target mode
-                <select id="windowsUpdateTargetMode">
-                  <option value="static">Static hosts</option>
-                  <option value="missingKb">Missing KB</option>
-                </select>
-              </label>
-            </div>
-            <div id="windowsUpdateTargetsField" class="license-computers-field">
-              <label>
-                Targets (computer names, one per line, or comma/semicolon-separated)
-                <textarea id="windowsUpdateTargets" rows="4"></textarea>
-              </label>
-            </div>
-            <div id="windowsUpdateKbIdField" class="license-computers-field hidden">
-              <label>
-                KB ID (e.g. KB5099539) - targets every machine whose most recent scan reports this KB as missing
-                <input id="windowsUpdateKbId" type="text">
-              </label>
-            </div>
-            <div id="windowsUpdateExcludedComputersField" class="license-computers-field hidden">
-              <label>
-                Excluded computers (this KB will not be installed on these, even if reported missing)
-                <textarea id="windowsUpdateExcludedComputers" rows="2"></textarea>
-              </label>
-            </div>
-            <label><input id="windowsUpdateRequiresReboot" type="checkbox"> Requires reboot</label>
-            <label><input id="windowsUpdateEnabled" type="checkbox" checked> Enabled</label>
-            <div class="pkg-buttons license-buttons">
-              <button id="windowsUpdateSaveButton" class="primary-button" type="button">Save</button>
-              <button id="windowsUpdateCancelButton" class="export-button" type="button">Cancel</button>
-            </div>
-            <div id="windowsUpdateMessage" class="pkg-message hidden"></div>
-          </div>
-          <div class="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th data-sort-table="windowsUpdatesCatalog" data-sort-key="name" class="sortable">Name</th>
-                  <th data-sort-table="windowsUpdatesCatalog" data-sort-key="relativePath" class="sortable">File path</th>
-                  <th data-sort-table="windowsUpdatesCatalog" data-sort-key="fileSizeBytes" class="sortable">Size</th>
-                  <th data-sort-table="windowsUpdatesCatalog" data-sort-key="severity" class="sortable">Severity</th>
-                  <th data-sort-table="windowsUpdatesCatalog" data-sort-key="targeting" class="sortable">Targeting</th>
-                  <th data-sort-table="windowsUpdatesCatalog" data-sort-key="enabled" class="sortable">Enabled</th>
-                  <th>Download</th>
-                  <th>Edit</th>
-                  <th>Delete</th>
-                </tr>
-              </thead>
-              <tbody id="windowsUpdatesBody"></tbody>
-            </table>
-          </div>
-        </section>
-
-        <section id="thirdPartySoftwareView" class="hidden" aria-label="Third-party software">
-          <div class="view-toolbar">
-            <button id="thirdPartySoftwareAddButton" class="primary-button" type="button">Add entry</button>
-            <button id="thirdPartySoftwareScanButton" class="export-button" type="button">Refresh discovered files</button>
-          </div>
-          <div id="thirdPartySoftwareDiscoveredMessage" class="pkg-message hidden"></div>
-          <div class="table-wrap">
-            <table>
-              <thead><tr><th>Discovered file</th><th>Add to catalog</th></tr></thead>
-              <tbody id="thirdPartySoftwareDiscoveredBody"></tbody>
-            </table>
-          </div>
-          <div id="thirdPartySoftwareForm" class="install-panel hidden" aria-label="Third-party software entry">
-            <div class="license-grid">
-              <label class="license-name-field">
-                Name
-                <input id="thirdPartySoftwareName" type="text">
-              </label>
-              <label class="license-key-field">
-                File path in share
-                <input id="thirdPartySoftwareRelativePath" type="text" placeholder="third-party-software\7zip-installer.exe">
-              </label>
-              <label class="license-comment-field">
-                Arguments
-                <input id="thirdPartySoftwareArguments" type="text">
-              </label>
-            </div>
-            <div class="license-computers-field">
-              <label>
-                Targets (computer names, one per line, or comma/semicolon-separated)
-                <textarea id="thirdPartySoftwareTargets" rows="4"></textarea>
-              </label>
-            </div>
-            <label><input id="thirdPartySoftwareRequiresReboot" type="checkbox"> Requires reboot</label>
-            <label><input id="thirdPartySoftwareEnabled" type="checkbox" checked> Enabled</label>
-            <div class="pkg-buttons license-buttons">
-              <button id="thirdPartySoftwareSaveButton" class="primary-button" type="button">Save</button>
-              <button id="thirdPartySoftwareCancelButton" class="export-button" type="button">Cancel</button>
-            </div>
-            <div id="thirdPartySoftwareMessage" class="pkg-message hidden"></div>
-          </div>
-          <div class="table-wrap">
-            <table>
-              <thead>
-                <tr><th>Name</th><th>File path</th><th>Targets</th><th>Enabled</th><th>Edit</th><th>Delete</th></tr>
-              </thead>
-              <tbody id="thirdPartySoftwareBody"></tbody>
-            </table>
-          </div>
-        </section>
-
-        <div id="systemLogsSubtabs" class="subtab-strip hidden" role="tablist" aria-label="System log sections">
-          <button id="systemLogsSubtabIngestion" class="subtab-item" role="tab" type="button">Ingestion</button>
-          <button id="systemLogsSubtabDebug" class="subtab-item" role="tab" type="button">Debug</button>
-        </div>
-
-        <section id="loggingView" class="hidden" aria-label="Ingestion rejection log">
-          <p class="cert-hint">Requests to the inventory-ingestion endpoints rejected for a missing or wrong token. Correlated to a known client by source IP when that IP matches the client's most recent successful report - a best-effort heuristic, not a guarantee (see Settings &gt; Server &gt; Log retention for retention settings).</p>
-          <div class="view-toolbar">
-            <button id="ingestionRejectionsClearButton" class="danger-button-ghost" type="button">Clear log</button>
-          </div>
-          <div class="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th data-sort-table="ingestionRejections" data-sort-key="timestampUtc" class="sortable">Time</th>
-                  <th data-sort-table="ingestionRejections" data-sort-key="sourceIp" class="sortable">Source IP</th>
-                  <th>Hostname</th>
-                  <th data-sort-table="ingestionRejections" data-sort-key="endpoint" class="sortable">Endpoint</th>
-                  <th data-sort-table="ingestionRejections" data-sort-key="reason" class="sortable">Reason</th>
-                  <th>Matched client</th>
-                </tr>
-              </thead>
-              <tbody id="ingestionRejectionsBody"></tbody>
-            </table>
-          </div>
-          <div id="ingestionRejectionsPager" class="pager"></div>
-        </section>
-
-        <section id="debugLogView" class="hidden" aria-label="Debug log">
-          <p class="cert-hint">Raw content of the server's debug log (Settings &gt; Diagnostics). Empty until "Enable debug log" is turned on and at least one entry has been written. Oldest lines are dropped automatically once the configured retention/size cap is exceeded.</p>
-          <div class="pkg-buttons">
-            <button id="debugLogRefreshButton" class="export-button" type="button">Refresh</button>
-            <button id="debugLogClearButton" class="danger-button-ghost" type="button">Clear log</button>
-            <span id="debugLogMeta" class="cert-hint"></span>
-          </div>
-          <pre id="debugLogContent" class="debug-log-content"></pre>
-        </section>
-
-        <div id="taskHistorySubtabs" class="subtab-strip hidden" role="tablist" aria-label="Task history sections">
-          <button id="taskHistorySubtabSoftware" class="subtab-item" role="tab" type="button">Software Installs</button>
-          <button id="taskHistorySubtabAgentPush" class="subtab-item" role="tab" type="button">Agent Push Jobs</button>
-          <button id="taskHistorySubtabWsusDownloads" class="subtab-item" role="tab" type="button">WSUS Downloads</button>
-        </div>
-
-        <section id="wsusDownloadLogView" class="hidden" aria-label="WSUS download attempts">
-          <p class="cert-hint">Every automated (scheduled) or manual WSUS cab download attempt, newest first. See Settings &gt; Windows for the current file status and to configure the schedule.</p>
-          <div class="view-toolbar">
-            <button id="wsusDownloadLogClearButton" class="danger-button-ghost" type="button">Clear log</button>
-          </div>
-          <div class="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>Time</th>
-                  <th>Source</th>
-                  <th>Item</th>
-                  <th>Result</th>
-                  <th>Details</th>
-                </tr>
-              </thead>
-              <tbody id="wsusDownloadLogBody"></tbody>
-            </table>
-          </div>
-        </section>
-
-        <section id="installHistoryView" class="install-panel card-glow hidden" aria-label="Saved client action logs">
-          <div class="view-toolbar">
-            <button id="installHistoryClearButton" class="danger-button-ghost" type="button">Clear log</button>
-          </div>
-          <div id="installHistory" class="install-history empty">No saved client action logs.</div>
-          <div id="installHistoryJobDetail" class="install-status empty">Select a job above to see its details.</div>
-        </section>
-
-        <section id="softwareJobHistoryView" class="hidden" aria-label="Software job attempt history">
-          <div class="view-toolbar">
-            <button id="softwareJobHistoryClearButton" class="danger-button-ghost" type="button">Clear log</button>
-          </div>
-          <div class="table-wrap">
-            <table>
-              <thead>
-                <tr><th>Time</th><th>Computer</th><th>Type</th><th>Entry</th><th>Result</th><th>Exit code</th><th>Error</th><th>Details</th></tr>
-              </thead>
-              <tbody id="softwareJobHistoryBody"></tbody>
-            </table>
-          </div>
-        </section>
-
-        <section id="linuxServicesView" class="hidden" aria-label="Linux services inventory">
-          <div class="view-toolbar">
-            <button id="exportLinuxServicesBtn" class="export-button" type="button">Export CSV</button>
-          </div>
-          <p class="cert-hint">Running systemd services (Linux clients).</p>
-          <div class="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th data-sort-table="linuxServices" data-sort-key="name" class="sortable">Service</th>
-                  <th data-sort-table="linuxServices" data-sort-key="version" class="sortable">Version</th>
-                  <th data-sort-table="linuxServices" data-sort-key="count" class="sortable">Installations</th>
-                </tr>
-              </thead>
-              <tbody id="linuxServicesBody"></tbody>
-            </table>
-          </div>
-          <div id="linuxServicesPager" class="pager"></div>
-        </section>
-
-        <div id="agentActionsSubtabs" class="subtab-strip hidden" role="tablist" aria-label="Agent actions sections">
-          <button id="agentActionsSubtabActions" class="subtab-item" role="tab" type="button">Actions</button>
-          <button id="agentActionsSubtabPush" class="subtab-item" role="tab" type="button">Push &amp; Schedule</button>
-          <button id="agentActionsSubtabPackage" class="subtab-item" role="tab" type="button">Update Package</button>
-        </div>
-
-        <section id="packageView" class="install-panel card-glow hidden" aria-label="Client package">
-          <div class="settings-block">
-            <h2 class="settings-block-title">Windows package</h2>
-            <p id="pkgStatus" class="pkg-status">Loading package status...</p>
-            <div class="pkg-grid pkg-grid-package">
-              <label class="pkg-url-field">
+                <input id="licenseKeySourceValueName" placeholder="e.g. WLProductID" type="text"/>
+</label>
+</div>
+<div class="pkg-buttons license-buttons">
+<button class="primary-button" id="licenseKeySourceSaveButton" type="button">Save</button>
+<button class="export-button" id="licenseKeySourceCancelButton" type="button">Cancel</button>
+</div>
+<div class="pkg-message hidden" id="licenseKeySourceMessage"></div>
+</div>
+<div class="table-wrap">
+<table>
+<thead>
+<tr>
+<th class="sortable" data-sort-key="product" data-sort-table="licenseKeySources">Product</th>
+<th class="sortable" data-sort-key="registryHive" data-sort-table="licenseKeySources">Hive</th>
+<th class="sortable" data-sort-key="registryPath" data-sort-table="licenseKeySources">Registry path</th>
+<th class="sortable" data-sort-key="valueName" data-sort-table="licenseKeySources">Value name</th>
+<th>Edit</th>
+<th>Delete</th>
+</tr>
+</thead>
+<tbody id="licenseKeySourcesBody"></tbody>
+</table>
+</div>
+</section>
+<section aria-label="Collected license keys" class="hidden" id="licensesKeysView">
+<p class="cert-hint">Every license key collected across the fleet. Each key stays hidden until revealed - the real value is decrypted and fetched only when you click "show" on that row.</p>
+<div class="table-wrap">
+<table>
+<thead>
+<tr>
+<th class="sortable" data-sort-key="product" data-sort-table="licensesKeys">Product</th>
+<th>Key</th>
+<th class="sortable" data-sort-key="computer" data-sort-table="licensesKeys">Clients</th>
+<th>Catalog</th>
+</tr>
+</thead>
+<tbody id="licensesKeysBody"></tbody>
+</table>
+</div>
+<div class="pager" id="licensesKeysPager"></div>
+</section>
+<div aria-label="System log sections" class="subtab-strip hidden" id="systemLogsSubtabs" role="tablist">
+<button class="subtab-item" id="systemLogsSubtabIngestion" role="tab" type="button">Ingestion</button>
+<button class="subtab-item" id="systemLogsSubtabDebug" role="tab" type="button">Debug</button>
+</div>
+<section aria-label="Ingestion rejection log" class="hidden" id="loggingView">
+<p class="cert-hint">Requests to the inventory-ingestion endpoints rejected for a missing or wrong token. Correlated to a known client by source IP when that IP matches the client's most recent successful report - a best-effort heuristic, not a guarantee (see Settings &gt; Server &gt; Log retention for retention settings).</p>
+<div class="view-toolbar">
+<button class="danger-button-ghost" id="ingestionRejectionsClearButton" type="button">Clear log</button>
+</div>
+<div class="table-wrap">
+<table>
+<thead>
+<tr>
+<th class="sortable" data-sort-key="timestampUtc" data-sort-table="ingestionRejections">Time</th>
+<th class="sortable" data-sort-key="sourceIp" data-sort-table="ingestionRejections">Source IP</th>
+<th>Hostname</th>
+<th class="sortable" data-sort-key="endpoint" data-sort-table="ingestionRejections">Endpoint</th>
+<th class="sortable" data-sort-key="reason" data-sort-table="ingestionRejections">Reason</th>
+<th>Matched client</th>
+</tr>
+</thead>
+<tbody id="ingestionRejectionsBody"></tbody>
+</table>
+</div>
+<div class="pager" id="ingestionRejectionsPager"></div>
+</section>
+<section aria-label="Debug log" class="hidden" id="debugLogView">
+<p class="cert-hint">Raw content of the server's debug log (Settings &gt; Diagnostics). Empty until "Enable debug log" is turned on and at least one entry has been written. Oldest lines are dropped automatically once the configured retention/size cap is exceeded.</p>
+<div class="pkg-buttons">
+<button class="export-button" id="debugLogRefreshButton" type="button">Refresh</button>
+<button class="danger-button-ghost" id="debugLogClearButton" type="button">Clear log</button>
+<span class="cert-hint" id="debugLogMeta"></span>
+</div>
+<pre class="debug-log-content" id="debugLogContent"></pre>
+</section>
+<div aria-label="Task history sections" class="subtab-strip hidden" id="taskHistorySubtabs" role="tablist">
+<button class="subtab-item" id="taskHistorySubtabAgentPush" role="tab" type="button">Agent Push Jobs</button>
+</div>
+<section aria-label="Saved client action logs" class="install-panel card-glow hidden" id="installHistoryView">
+<div class="view-toolbar">
+<button class="danger-button-ghost" id="installHistoryClearButton" type="button">Clear log</button>
+</div>
+<div class="install-history empty" id="installHistory">No saved client action logs.</div>
+<div class="install-status empty" id="installHistoryJobDetail">Select a job above to see its details.</div>
+</section>
+<div aria-label="Agent actions sections" class="subtab-strip hidden" id="agentActionsSubtabs" role="tablist">
+<button class="subtab-item" id="agentActionsSubtabActions" role="tab" type="button">Actions</button>
+<button class="subtab-item" id="agentActionsSubtabPush" role="tab" type="button">Push &amp; Schedule</button>
+<button class="subtab-item" id="agentActionsSubtabPackage" role="tab" type="button">Update Package</button>
+</div>
+<section aria-label="Client package" class="install-panel card-glow hidden" id="packageView">
+<div class="settings-block">
+<h2 class="settings-block-title">Windows package</h2>
+<p class="pkg-status" id="pkgStatus">Loading package status...</p>
+<div class="pkg-grid pkg-grid-package">
+<label class="pkg-url-field">
                 Server URL
-                <input id="pkgServerUrl" type="text" placeholder="http://192.168.1.1:8080/api/v1/inventory">
-              </label>
-              <label class="pkg-url-field">
+                <input id="pkgServerUrl" placeholder="http://192.168.1.1:8080/api/v1/inventory" type="text"/>
+</label>
+<label class="pkg-url-field">
                 Package share path
-                <input id="pkgSharePath" type="text" placeholder="leave blank to use the .cmd's own folder">
-              </label>
-              <label class="pkg-interval-field">
+                <input id="pkgSharePath" placeholder="leave blank to use the .cmd's own folder" type="text"/>
+</label>
+<label class="pkg-interval-field">
                 Interval (hours)
-                <input id="pkgIntervalHours" type="number" min="1" max="24" value="6">
-              </label>
-              <label class="check-label pkg-enrollment-token-field">
-                <input id="pkgUseEnrollmentToken" type="checkbox">
+                <input id="pkgIntervalHours" max="24" min="1" type="number" value="6"/>
+</label>
+<label class="check-label pkg-enrollment-token-field">
+<input id="pkgUseEnrollmentToken" type="checkbox"/>
                 Use Enrollment Token instead of the shared ingestion token
               </label>
-              <div class="pkg-buttons">
-                <button id="pkgSaveButton" class="primary-button" type="button">Save</button>
-                <button id="pkgDownloadButton" class="export-button" type="button">Download GPO package</button>
-              </div>
-            </div>
-            <p class="cert-hint">By default the GPO startup script (<code>Install-ClientGpo.cmd</code>) looks for the client files in its own folder. Set this only when the script and the client files are deployed to different locations (for example, the script runs from SYSVOL but the client executables live on a separate file share) - an UNC path such as <code>\\server\share\gpo-client</code>.</p>
-            <p id="pkgTokenModeHint" class="cert-hint">The generated package always uses the server's current ingestion token. The client installs to <code>%ProgramData%\WindowsInventoryLite\client-data</code>.</p>
-            <div id="pkgMessage" class="pkg-message hidden"></div>
-          </div>
-
-          <div class="settings-block">
-            <h2 class="settings-block-title">Linux package</h2>
-            <p class="cert-hint">A self-contained download for environments without SSH connectivity from this server: the Linux client binary, its systemd unit files, and an install.sh script an admin runs locally on the target (or via any config-management tool) - no plink/pscp/SSH involved on this path.</p>
-            <p id="linuxPkgStatus" class="pkg-status">Loading Linux package status...</p>
-            <div class="pkg-grid pkg-grid-linux-package">
-              <label class="pkg-url-field">
-                Server URL
-                <input id="linuxPkgServerUrl" type="text" placeholder="http://192.168.1.1:8080/api/v1/linux/inventory">
-              </label>
-              <label class="pkg-interval-field">
-                Interval (hours)
-                <input id="linuxPkgIntervalHours" type="number" min="1" max="24" value="6">
-              </label>
-              <label class="pkg-interval-field">
-                Status check interval (minutes)
-                <input id="linuxPkgStatusIntervalMinutes" type="number" min="1" max="1440" value="30">
-              </label>
-              <div class="pkg-buttons">
-                <button id="linuxPkgSaveButton" class="primary-button" type="button">Save</button>
-                <button id="linuxPkgDownloadButton" class="export-button" type="button">Download Linux package</button>
-              </div>
-            </div>
-            <p class="cert-hint">The generated package always uses the server's current ingestion token. The client installs to <code>/opt/windows-inventory-lite</code>.</p>
-            <div id="linuxPkgMessage" class="pkg-message hidden"></div>
-          </div>
-        </section>
-
-        <section id="updatesView" class="install-panel card-glow hidden" aria-label="Client updates">
-          <h2 class="settings-block-title platform-section-title">Client updates</h2>
-          <div class="updates-top-row updates-credentials-row">
-            <div class="settings-block">
-              <h3 class="settings-block-title">WinRM credentials</h3>
-              <p id="updatesSavedAccountHint" class="cert-hint hidden"></p>
-              <div class="pkg-grid client-update-grid credential-manual-grid">
-                <label class="pkg-token-field credential-source-field">
+<div class="pkg-buttons">
+<button class="primary-button" id="pkgSaveButton" type="button">Save</button>
+<button class="export-button" id="pkgDownloadButton" type="button">Download GPO package</button>
+</div>
+</div>
+<p class="cert-hint">By default the GPO startup script (<code>Install-ClientGpo.cmd</code>) looks for the client files in its own folder. Set this only when the script and the client files are deployed to different locations (for example, the script runs from SYSVOL but the client executables live on a separate file share) - an UNC path such as <code>\\server\share\gpo-client</code>.</p>
+<p class="cert-hint" id="pkgTokenModeHint">The generated package always uses the server's current ingestion token. The client installs to <code>%ProgramData%\WindowsInventoryLite\client-data</code>.</p>
+<div class="pkg-message hidden" id="pkgMessage"></div>
+</div>
+</section>
+<section aria-label="Client updates" class="install-panel card-glow hidden" id="updatesView">
+<h2 class="settings-block-title platform-section-title">Client updates</h2>
+<div class="updates-top-row updates-credentials-row">
+<div class="settings-block">
+<h3 class="settings-block-title">WinRM credentials</h3>
+<p class="cert-hint hidden" id="updatesSavedAccountHint"></p>
+<div class="pkg-grid client-update-grid credential-manual-grid">
+<label class="pkg-token-field credential-source-field">
                   WinRM credential source
                   <select id="updatesWinRmAuthMode">
-                    <option value="global">Global (saved account, AD fallback)</option>
-                    <option value="manual">Manual credentials</option>
-                  </select>
-                </label>
-                <label id="updatesWinRmUsernameField" class="pkg-token-field hidden">
+<option value="global">Global (saved account, AD fallback)</option>
+<option value="manual">Manual credentials</option>
+</select>
+</label>
+<label class="pkg-token-field hidden" id="updatesWinRmUsernameField">
                   Client update username
-                  <input id="updatesUsername" type="text" autocomplete="username" placeholder="DOMAIN\svc-account">
-                </label>
-                <label id="updatesWinRmPasswordField" class="pkg-token-field hidden">
+                  <input autocomplete="username" id="updatesUsername" placeholder="DOMAIN\svc-account" type="text"/>
+</label>
+<label class="pkg-token-field hidden" id="updatesWinRmPasswordField">
                   Client update password
-                  <input id="updatesPassword" type="password" autocomplete="new-password">
-                </label>
-              </div>
-            </div>
-            <div class="settings-block">
-              <h3 class="settings-block-title">SSH credentials</h3>
-              <div class="pkg-grid client-update-grid credential-manual-grid">
-                <label class="pkg-token-field credential-source-field">
-                  SSH credential source
-                  <select id="linuxUpdatesAuthMode">
-                    <option value="global">Global (saved account, AD fallback)</option>
-                    <option value="manual">Manual credentials</option>
-                    <option value="key">SSH key</option>
-                  </select>
-                </label>
-                <label id="linuxUpdatesCredentialsField" class="pkg-token-field hidden">
-                  Linux user
-                  <input id="linuxUpdatesUsername" type="text" autocomplete="username" placeholder="root">
-                </label>
-                <label id="linuxUpdatesPasswordField" class="pkg-token-field hidden">
-                  Linux password
-                  <input id="linuxUpdatesPassword" type="password" autocomplete="current-password">
-                </label>
-              </div>
-              <label class="check-label linux-updates-trust-field">
-                <input id="linuxUpdatesTrustNewHostKeys" type="checkbox">
-                Trust new host keys automatically (skip verification)
-              </label>
-              <label id="linuxUpdatesAcknowledgeHostKeyRiskField" class="check-label linux-updates-trust-field hidden">
-                <input id="linuxUpdatesAcknowledgeHostKeyRisk" type="checkbox">
-                I understand this accepts an unverified SSH host key on first connection
-              </label>
-            </div>
-          </div>
-          <div class="updates-top-row">
-            <div class="settings-block">
-              <h3 class="settings-block-title">Windows schedule</h3>
-              <p id="updatesScheduleCredentialWarning" class="cert-hint hidden">No saved WinRM account above - scheduled pushes will use the server's own service identity.</p>
-              <div class="pkg-grid client-update-schedule-panel">
-                <label class="pkg-token-field">
+                  <input autocomplete="new-password" id="updatesPassword" type="password"/>
+</label>
+</div>
+</div>
+
+</div>
+<div class="updates-top-row">
+<div class="settings-block">
+<h3 class="settings-block-title">Windows schedule</h3>
+<p class="cert-hint hidden" id="updatesScheduleCredentialWarning">No saved WinRM account above - scheduled pushes will use the server's own service identity.</p>
+<div class="pkg-grid client-update-schedule-panel">
+<label class="pkg-token-field">
                   Schedule
                   <select id="updatesScheduleMode">
-                    <option value="off">Off</option>
-                    <option value="once">Run once</option>
-                    <option value="interval">Every N hours</option>
-                  </select>
-                </label>
-                <label id="updatesScheduleOnceField" class="pkg-token-field hidden">
+<option value="off">Off</option>
+<option value="once">Run once</option>
+<option value="interval">Every N hours</option>
+</select>
+</label>
+<label class="pkg-token-field hidden" id="updatesScheduleOnceField">
                   Run at
-                  <input id="updatesScheduleOnceAt" type="datetime-local">
-                </label>
-                <label id="updatesScheduleIntervalField" class="pkg-token-field hidden">
+                  <input id="updatesScheduleOnceAt" type="datetime-local"/>
+</label>
+<label class="pkg-token-field hidden" id="updatesScheduleIntervalField">
                   Every (hours)
-                  <input id="updatesScheduleIntervalHours" type="number" min="1" max="8760" value="24">
-                </label>
-                <div class="pkg-buttons">
-                  <button id="updatesScheduleSaveButton" class="primary-button" type="button">Save</button>
-                </div>
-              </div>
-              <div id="updatesScheduleMessage" class="pkg-message hidden"></div>
-            </div>
-            <div class="settings-block">
-              <h3 class="settings-block-title">Linux schedule</h3>
-              <div class="pkg-grid client-update-schedule-panel">
-                <label class="pkg-token-field">
-                  Schedule
-                  <select id="linuxUpdatesScheduleMode">
-                    <option value="off">Off</option>
-                    <option value="once">Run once</option>
-                    <option value="interval">Every N hours</option>
-                  </select>
-                </label>
-                <label id="linuxUpdatesScheduleOnceField" class="pkg-token-field hidden">
-                  Run at
-                  <input id="linuxUpdatesScheduleOnceAt" type="datetime-local">
-                </label>
-                <label id="linuxUpdatesScheduleIntervalField" class="pkg-token-field hidden">
-                  Every (hours)
-                  <input id="linuxUpdatesScheduleIntervalHours" type="number" min="1" max="8760" value="24">
-                </label>
-                <div class="pkg-buttons">
-                  <button id="linuxUpdatesScheduleSaveButton" class="primary-button" type="button">Save</button>
-                </div>
-              </div>
-              <div id="linuxUpdatesScheduleMessage" class="pkg-message hidden"></div>
-            </div>
-            <div class="settings-block">
-              <h3 class="settings-block-title">Linux client targeting</h3>
-              <label class="linux-updates-credential-field">
-                Preferred subnet (CIDR)
-                <input id="linuxUpdatesPreferredSubnet" type="text" placeholder="192.168.1.0/24">
-              </label>
-              <div class="pkg-buttons">
-                <button id="linuxUpdatesPreferredSubnetSaveButton" class="primary-button" type="button">Save</button>
-              </div>
-              <div id="linuxUpdatesPreferredSubnetMessage" class="pkg-message hidden"></div>
-            </div>
-          </div>
-          <p id="updatesPackageStatus" class="pkg-status">Loading client update status...</p>
-          <div class="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th data-sort-table="updates" data-sort-key="computerName">Computer</th>
-                  <th data-sort-table="updates" data-sort-key="domain">Domain</th>
-                  <th data-sort-table="updates" data-sort-key="clientVersion">Current version</th>
-                  <th>Available version</th>
-                  <th data-sort-table="updates" data-sort-key="collectedAt">Last collected</th>
-                  <th><input id="updatesSelectAll" type="checkbox" title="Select all"></th>
-                </tr>
-              </thead>
-              <tbody id="updatesBody"></tbody>
-            </table>
-          </div>
-          <div id="updatesPager" class="pager"></div>
-          <div id="updatesSelectAllMatchingHint" class="cert-hint hidden"></div>
-          <button id="updatesPushButton" class="primary-button" type="button" disabled>Update selected</button>
-        </section>
-
-        <section id="installView" class="install-panel card-glow hidden" aria-label="Remote client actions">
-          <h2 class="settings-block-title platform-section-title">Client actions</h2>
-          <div class="install-grid">
-            <div class="install-targets-field">
-              <div class="install-targets-textarea-wrap">
-                <label>Targets
-                  <textarea id="installTargets" rows="4" placeholder="PC-001&#10;192.0.2.10&#10;192.0.2.20-192.0.2.30"></textarea>
-                </label>
-              </div>
-              <div class="pkg-buttons">
-                <button id="installLoadAdAllButton" class="primary-button" type="button">Load all PC from AD</button>
-                <button id="installLoadAdMissingButton" class="primary-button" type="button">Load PC without client from AD</button>
-              </div>
-              <div id="installAdMessage" class="pkg-message hidden"></div>
-            </div>
-            <div class="install-right-fields">
-              <label>Action
+                  <input id="updatesScheduleIntervalHours" max="8760" min="1" type="number" value="24"/>
+</label>
+<div class="pkg-buttons">
+<button class="primary-button" id="updatesScheduleSaveButton" type="button">Save</button>
+</div>
+</div>
+<div class="pkg-message hidden" id="updatesScheduleMessage"></div>
+</div>
+</div>
+<p class="pkg-status" id="updatesPackageStatus">Loading client update status...</p>
+<div class="table-wrap">
+<table>
+<thead>
+<tr>
+<th data-sort-key="computerName" data-sort-table="updates">Computer</th>
+<th data-sort-key="domain" data-sort-table="updates">Domain</th>
+<th data-sort-key="clientVersion" data-sort-table="updates">Current version</th>
+<th>Available version</th>
+<th data-sort-key="collectedAt" data-sort-table="updates">Last collected</th>
+<th><input id="updatesSelectAll" title="Select all" type="checkbox"/></th>
+</tr>
+</thead>
+<tbody id="updatesBody"></tbody>
+</table>
+</div>
+<div class="pager" id="updatesPager"></div>
+<div class="cert-hint hidden" id="updatesSelectAllMatchingHint"></div>
+<button class="primary-button" disabled="" id="updatesPushButton" type="button">Update selected</button>
+</section>
+<section aria-label="Remote client actions" class="install-panel card-glow hidden" id="installView">
+<h2 class="settings-block-title platform-section-title">Client actions</h2>
+<div class="install-grid">
+<div class="install-targets-field">
+<div class="install-targets-textarea-wrap">
+<label>Targets
+                  <textarea id="installTargets" placeholder="PC-001
+192.0.2.10
+192.0.2.20-192.0.2.30" rows="4"></textarea>
+</label>
+</div>
+<div class="pkg-buttons">
+<button class="primary-button" id="installLoadAdAllButton" type="button">Load all PC from AD</button>
+<button class="primary-button" id="installLoadAdMissingButton" type="button">Load PC without client from AD</button>
+</div>
+<div class="pkg-message hidden" id="installAdMessage"></div>
+</div>
+<div class="install-right-fields">
+<label>Action
                 <select id="clientAction">
-                  <option value="install">Install client</option>
-                  <option value="uninstall">Uninstall client</option>
-                </select>
-              </label>
-              <label>Detection mode
-                <select id="clientActionMode">
-                  <option value="auto">Auto (try WinRM, then SSH)</option>
-                  <option value="force-windows">Force Windows (WinRM only)</option>
-                  <option value="force-linux">Force Linux (SSH only)</option>
-                </select>
-              </label>
-              <div class="install-credentials-column">
-                <label class="mode-windows-field">WinRM credential source
+<option value="install">Install client</option>
+<option value="uninstall">Uninstall client</option>
+</select>
+</label>
+<div class="install-credentials-column">
+<label class="mode-windows-field">WinRM credential source
                   <select id="installWinRmAuthMode">
-                    <option value="global">Global (saved account, AD fallback)</option>
-                    <option value="manual">Manual credentials</option>
-                  </select>
-                </label>
-                <label id="installWinRmUsernameField" class="mode-windows-field hidden">WinRM user
-                  <input id="installUsername" type="text" autocomplete="username" placeholder="DOMAIN\User">
-                </label>
-                <label id="installWinRmPasswordField" class="mode-windows-field hidden">WinRM password
-                  <input id="installPassword" type="password" autocomplete="current-password">
-                </label>
-                <label class="mode-linux-field">SSH credential source
-                  <select id="installSshAuthMode">
-                    <option value="global">Global (saved account, AD fallback)</option>
-                    <option value="manual">Manual credentials</option>
-                    <option value="key">SSH key</option>
-                  </select>
-                </label>
-                <label id="installSshCredentialsField" class="mode-linux-field hidden">Linux user
-                  <input id="installSshUsername" type="text" autocomplete="username" placeholder="root">
-                </label>
-                <label id="installSshPasswordField" class="mode-linux-field hidden">Linux password
-                  <input id="installSshPassword" type="password" autocomplete="current-password">
-                </label>
-              </div>
-              <div class="install-settings-column">
-                <label class="install-only mode-windows-field">Software check interval (hours)
-                  <input id="installSoftwareCheckIntervalHours" type="number" min="1" max="24" value="6">
-                </label>
-                <label class="install-only mode-linux-field">Interval (hours)
-                  <input id="installIntervalHours" type="number" min="1" max="24" value="6">
-                </label>
-                <label class="install-only mode-linux-field">Status check interval (minutes)
-                  <input id="installStatusIntervalMinutes" type="number" min="1" max="1440" value="30">
-                </label>
-                <label id="installPreferredSubnetField" class="pkg-token-field mode-linux-field">Preferred subnet (CIDR)
-                  <div class="install-inline-field-row">
-                    <input id="installPreferredSubnet" type="text" placeholder="192.168.1.0/24">
-                    <button id="installPreferredSubnetSaveButton" class="edit-button" type="button">Save</button>
-                  </div>
-                </label>
-                <p class="cert-hint mode-linux-field">Install/uninstall path: <span id="installEffectiveLinuxPath" class="mono">/opt/windows-inventory-lite</span> - change in Settings &gt; Linux &gt; Install defaults. An uninstall targets this path regardless of what a given client was actually installed under.</p>
-              </div>
-              <div class="install-checkboxes-row">
-                <label class="check-label install-only mode-windows-field"><input id="installForce" type="checkbox"> Force reinstall</label>
-                <label class="check-label mode-windows-field"><input id="installTrustedHosts" type="checkbox"> Add to TrustedHosts</label>
-                <label id="installTrustNewHostKeysField" class="check-label install-only mode-linux-field"><input id="installTrustNewHostKeys" type="checkbox"> Trust new host keys automatically (skip verification)</label>
-                <label id="installAcknowledgeHostKeyRiskField" class="check-label install-only mode-linux-field hidden"><input id="installAcknowledgeHostKeyRisk" type="checkbox"> I understand this accepts an unverified SSH host key on first connection</label>
-              </div>
-              <button id="installButton" class="primary-button install-submit-field" type="button">Install client</button>
-            </div>
-          </div>
-        </section>
-
-        <section id="clientsView" aria-label="Client inventory">
-          <div class="view-toolbar">
-            <button id="exportClientsBtn" class="export-button" type="button">Export CSV</button>
-          </div>
-          <div id="clientsBulkActionBar" class="bulk-action-bar hidden">
-            <span id="clientsBulkActionCount"></span>
-            <button id="clientsBulkInstallWindowsUpdatesButton" class="primary-button" type="button">Install Windows updates on selected</button>
-            <span id="clientsBulkInstallWindowsUpdatesStatus" class="install-windows-updates-now-status"></span>
-            <button id="clientsBulkInstallThirdPartySoftwareButton" class="primary-button" type="button">Install third-party software on selected</button>
-            <span id="clientsBulkInstallThirdPartySoftwareStatus" class="install-third-party-software-now-status"></span>
-            <button id="clientsBulkRescanWsusButton" class="primary-button" type="button">Rescan WSUS on selected</button>
-            <span id="clientsBulkRescanWsusStatus" class="rescan-wsus-now-status"></span>
-          </div>
-          <div class="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th><input id="clientsSelectAll" type="checkbox" title="Select all"></th>
-                  <th data-sort-table="clients" data-sort-key="name" class="sortable">Computer</th>
-                  <th>Status</th>
-                  <th data-sort-table="clients" data-sort-key="clientVersion" class="sortable">Client</th>
-                  <th data-sort-table="clients" data-sort-key="os" class="sortable">OS</th>
-                  <th data-sort-table="clients" data-sort-key="office" class="sortable">Office</th>
-                  <th data-sort-table="clients" data-sort-key="activation" class="sortable">Activation</th>
-                  <th data-sort-table="clients" data-sort-key="items" class="sortable">Software/Services</th>
-                  <th id="descriptionColumnHeader">AD Description</th>
-                  <th data-sort-table="clients" data-sort-key="collectedAt" class="sortable">Collected</th>
-                  <th>Actions</th>
-                </tr>
-              </thead>
-              <tbody id="inventoryBody"></tbody>
-            </table>
-          </div>
-          <div id="clientsPager" class="pager"></div>
-        </section>
-
-        <section id="softwareView" class="hidden" aria-label="Software inventory">
-          <div class="view-toolbar">
-            <button id="exportSoftwareBtn" class="export-button" type="button">Export CSV</button>
-          </div>
-          <p class="cert-hint">Installed packages (Windows clients).</p>
-          <div class="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th data-sort-table="software" data-sort-key="name" class="sortable">Software</th>
-                  <th data-sort-table="software" data-sort-key="version" class="sortable">Version</th>
-                  <th data-sort-table="software" data-sort-key="publisher" class="sortable">Publisher</th>
-                  <th data-sort-table="software" data-sort-key="count" class="sortable">Installations</th>
-                  <th>License</th>
-                </tr>
-              </thead>
-              <tbody id="softwareBody"></tbody>
-            </table>
-          </div>
-          <div id="softwarePager" class="pager"></div>
-        </section>
-
-        <section id="hardwareView" class="hidden" aria-label="Hardware inventory">
-          <div class="hw-section">
-            <div class="hw-section-header">
-              <h2 class="hw-heading">CPUs</h2>
-              <button id="exportCpuBtn" class="export-button" type="button">Export CSV</button>
-            </div>
-            <div class="table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th data-sort-table="hwCpu" data-sort-key="name" class="sortable">Model</th>
-                    <th data-sort-table="hwCpu" data-sort-key="count" class="sortable">Machines</th>
-                  </tr>
-                </thead>
-                <tbody id="hwCpuBody"></tbody>
-              </table>
-            </div>
-            <div id="hwCpuPager" class="pager"></div>
-          </div>
-          <div class="hw-section">
-            <div class="hw-section-header">
-              <h2 class="hw-heading">Storage</h2>
-              <button id="exportDiskBtn" class="export-button" type="button">Export CSV</button>
-            </div>
-            <div class="table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th data-sort-table="hwDisk" data-sort-key="model" class="sortable">Model</th>
-                    <th data-sort-table="hwDisk" data-sort-key="type" class="sortable">Type</th>
-                    <th data-sort-table="hwDisk" data-sort-key="sizeGb" class="sortable">Size</th>
-                    <th data-sort-table="hwDisk" data-sort-key="count" class="sortable">Machines</th>
-                  </tr>
-                </thead>
-                <tbody id="hwDiskBody"></tbody>
-              </table>
-            </div>
-            <div id="hwDiskPager" class="pager"></div>
-          </div>
-          <div class="hw-section">
-            <div class="hw-section-header">
-              <h2 class="hw-heading">RAM</h2>
-              <button id="exportRamBtn" class="export-button" type="button">Export CSV</button>
-            </div>
-            <div class="table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th data-sort-table="hwRam" data-sort-key="totalMb" class="sortable">Total</th>
-                    <th data-sort-table="hwRam" data-sort-key="count" class="sortable">Machines</th>
-                  </tr>
-                </thead>
-                <tbody id="hwRamBody"></tbody>
-              </table>
-            </div>
-            <div id="hwRamPager" class="pager"></div>
-          </div>
-        </section>
-      </main>
-    </div>
-  </div>
-
-  <div id="logoutOverlay" class="logout-overlay hidden" role="alertdialog" aria-label="Logged out">
-    <div class="logout-overlay-card">
-      <h2>Logged out</h2>
-      <p>Your session has been ended.</p>
-      <button id="logoutReloadButton" class="primary-button" type="button">Log back in</button>
-    </div>
-  </div>
-
-  <script src="app.js"></script>
+<option value="global">Global (saved account, AD fallback)</option>
+<option value="manual">Manual credentials</option>
+</select>
+</label>
+<label class="mode-windows-field hidden" id="installWinRmUsernameField">WinRM user
+                  <input autocomplete="username" id="installUsername" placeholder="DOMAIN\User" type="text"/>
+</label>
+<label class="mode-windows-field hidden" id="installWinRmPasswordField">WinRM password
+                  <input autocomplete="current-password" id="installPassword" type="password"/>
+</label>
+</div>
+<div class="install-settings-column">
+</div>
+<div class="install-checkboxes-row">
+<label class="check-label install-only mode-windows-field"><input id="installForce" type="checkbox"/> Force reinstall</label>
+<label class="check-label mode-windows-field"><input id="installTrustedHosts" type="checkbox"/> Add to TrustedHosts</label>
+</div>
+<button class="primary-button install-submit-field" id="installButton" type="button">Install client</button>
+</div>
+</div>
+</section>
+<section aria-label="Client inventory" id="clientsView">
+<div class="view-toolbar">
+<button class="export-button" id="exportClientsBtn" type="button">Export CSV</button>
+</div>
+<div class="table-wrap">
+<table>
+<thead>
+<tr>
+<th></th>
+<th class="sortable" data-sort-key="name" data-sort-table="clients">Computer</th>
+<th>Status</th>
+<th class="sortable" data-sort-key="clientVersion" data-sort-table="clients">Client</th>
+<th class="sortable" data-sort-key="os" data-sort-table="clients">OS</th>
+<th class="sortable" data-sort-key="office" data-sort-table="clients">Office</th>
+<th class="sortable" data-sort-key="activation" data-sort-table="clients">Activation</th>
+<th class="sortable" data-sort-key="items" data-sort-table="clients">Software</th>
+<th id="descriptionColumnHeader">AD Description</th>
+<th class="sortable" data-sort-key="collectedAt" data-sort-table="clients">Collected</th>
+<th>Actions</th>
+</tr>
+</thead>
+<tbody id="inventoryBody"></tbody>
+</table>
+</div>
+<div class="pager" id="clientsPager"></div>
+</section>
+<section aria-label="Software inventory" class="hidden" id="softwareView">
+<div class="view-toolbar">
+<button class="export-button" id="exportSoftwareBtn" type="button">Export CSV</button>
+</div>
+<p class="cert-hint">Installed packages (Windows clients).</p>
+<div class="table-wrap">
+<table>
+<thead>
+<tr>
+<th class="sortable" data-sort-key="name" data-sort-table="software">Software</th>
+<th class="sortable" data-sort-key="version" data-sort-table="software">Version</th>
+<th class="sortable" data-sort-key="publisher" data-sort-table="software">Publisher</th>
+<th class="sortable" data-sort-key="count" data-sort-table="software">Installations</th>
+<th>License</th>
+</tr>
+</thead>
+<tbody id="softwareBody"></tbody>
+</table>
+</div>
+<div class="pager" id="softwarePager"></div>
+</section>
+<section aria-label="Hardware inventory" class="hidden" id="hardwareView">
+<div class="hw-section">
+<div class="hw-section-header">
+<h2 class="hw-heading">CPUs</h2>
+<button class="export-button" id="exportCpuBtn" type="button">Export CSV</button>
+</div>
+<div class="table-wrap">
+<table>
+<thead>
+<tr>
+<th class="sortable" data-sort-key="name" data-sort-table="hwCpu">Model</th>
+<th class="sortable" data-sort-key="count" data-sort-table="hwCpu">Machines</th>
+</tr>
+</thead>
+<tbody id="hwCpuBody"></tbody>
+</table>
+</div>
+<div class="pager" id="hwCpuPager"></div>
+</div>
+<div class="hw-section">
+<div class="hw-section-header">
+<h2 class="hw-heading">Storage</h2>
+<button class="export-button" id="exportDiskBtn" type="button">Export CSV</button>
+</div>
+<div class="table-wrap">
+<table>
+<thead>
+<tr>
+<th class="sortable" data-sort-key="model" data-sort-table="hwDisk">Model</th>
+<th class="sortable" data-sort-key="type" data-sort-table="hwDisk">Type</th>
+<th class="sortable" data-sort-key="sizeGb" data-sort-table="hwDisk">Size</th>
+<th class="sortable" data-sort-key="count" data-sort-table="hwDisk">Machines</th>
+</tr>
+</thead>
+<tbody id="hwDiskBody"></tbody>
+</table>
+</div>
+<div class="pager" id="hwDiskPager"></div>
+</div>
+<div class="hw-section">
+<div class="hw-section-header">
+<h2 class="hw-heading">RAM</h2>
+<button class="export-button" id="exportRamBtn" type="button">Export CSV</button>
+</div>
+<div class="table-wrap">
+<table>
+<thead>
+<tr>
+<th class="sortable" data-sort-key="totalMb" data-sort-table="hwRam">Total</th>
+<th class="sortable" data-sort-key="count" data-sort-table="hwRam">Machines</th>
+</tr>
+</thead>
+<tbody id="hwRamBody"></tbody>
+</table>
+</div>
+<div class="pager" id="hwRamPager"></div>
+</div>
+</section>
+</main>
+</div>
+</div>
+<div aria-label="Logged out" class="logout-overlay hidden" id="logoutOverlay" role="alertdialog">
+<div class="logout-overlay-card">
+<h2>Logged out</h2>
+<p>Your session has been ended.</p>
+<button class="primary-button" id="logoutReloadButton" type="button">Log back in</button>
+</div>
+</div>
+<script src="app.js"></script>
 </body>
 </html>
