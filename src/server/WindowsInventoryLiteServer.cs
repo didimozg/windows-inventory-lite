@@ -24,7 +24,7 @@ namespace WindowsInventoryLite
     internal sealed class Program
     {
         private const string ServiceName = "WindowsInventoryLite";
-        internal const string ProductVersion = "2.2.0";
+        internal const string ProductVersion = "2.2.1";
 
         private static int Main(string[] args)
         {
@@ -2434,6 +2434,10 @@ document.getElementById('loginForm').addEventListener('submit', function (event)
                     inventory["identityIssue"] = identityIssue;
                 }
 
+                // These fields belong to the server, not to the client payload.
+                inventory.Remove("lastInstalledAtUtc");
+                inventory["lastInventoryReceivedAtUtc"] = DateTime.UtcNow.ToString("o", System.Globalization.CultureInfo.InvariantCulture);
+
                 string json = serializer.Serialize(inventory);
                 WriteReportAtomically(path, json);
             }
@@ -3196,13 +3200,14 @@ document.getElementById('loginForm').addEventListener('submit', function (event)
             {
                 foreach (string target in job.Targets)
                 {
+                    DateTime deploymentStartedAtUtc = DateTime.UtcNow;
                     Dictionary<string, object> result = job.Action == "uninstall"
                         ? RunClientUninstallTarget(target, job.Username, job.Password, job.AddToTrustedHosts)
                         : RunClientInstallTarget(target, job.ServerUrl, job.Token, job.Username, job.Password, job.Force, job.AddToTrustedHosts);
                     result["protocol"] = "winrm";
                     lock (installJobsLock) { job.Results.Add(result); SaveInstallJob(job); }
                     if (job.Action != "uninstall" && GetStringValue(result, "status") == "completed")
-                        PatchClientReportVersionAfterInstall(target, net35Version, net40Version);
+                        PatchClientReportVersionAfterInstall(target, net35Version, net40Version, deploymentStartedAtUtc);
                 }
             }
             catch (Exception ex)
@@ -3298,7 +3303,7 @@ document.getElementById('loginForm').addEventListener('submit', function (event)
         // gap; the client's own next report just confirms the same version
         // once it arrives. A missing report file (this target has never
         // reported at all yet) is left alone - nothing to patch.
-        private void PatchClientReportVersionAfterInstall(string computerName, string net35Version, string net40Version)
+        private void PatchClientReportVersionAfterInstall(string computerName, string net35Version, string net40Version, DateTime deploymentStartedAtUtc)
         {
             string installedVersion = net35Version ?? net40Version;
             if (String.IsNullOrEmpty(installedVersion))
@@ -3328,14 +3333,23 @@ document.getElementById('loginForm').addEventListener('submit', function (event)
                 {
                     return;
                 }
+                // The restarted agent can report before the WinRM process finishes.
+                // Compare server receipt time and the reported version under the same lock.
+                // A version patched by another push is not a genuine acknowledgement.
+                DateTime receivedAtUtc = ParseUtcDate(GetStringValue(report, "lastInventoryReceivedAtUtc"), DateTime.MinValue);
+                if (receivedAtUtc >= deploymentStartedAtUtc &&
+                    String.IsNullOrEmpty(GetStringValue(report, "lastInstalledAtUtc")) &&
+                    IsClientVersionCurrent(GetStringValue(report, "clientVersion"), net35Version, net40Version))
+                {
+                    return;
+                }
                 report["clientVersion"] = installedVersion;
                 // Marks this client as "pushed but not yet confirmed" for the
                 // dashboard (see BuildClientIndex/app.js's awaiting-report
                 // badge) - deliberately NOT preserved across a real report:
                 // ReceiveInventory overwrites the whole file from the
                 // client's own POST body, which never includes this field,
-                // so it disappears the instant a genuine report lands. No
-                // separate "clear" step is needed.
+                // and ReceiveInventory explicitly strips any uploaded copy.
                 report["lastInstalledAtUtc"] = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ");
                 WriteReportAtomically(path, serializer.Serialize(report));
             }
@@ -9055,6 +9069,9 @@ document.getElementById('loginForm').addEventListener('submit', function (event)
             allPassed &= SelfTestCheck(output, "ShouldRunClientUpdateSchedule 'interval' respects the interval window", TestShouldRunClientUpdateScheduleIntervalDueAndNotDue);
             allPassed &= SelfTestCheck(output, "TryParseTimeOfDay accepts 'HH:mm', rejects bad formats and empty", TestTryParseTimeOfDayAcceptsValidRejectsInvalid);
             allPassed &= SelfTestCheck(output, "POST /api/v1/inventory rejects with 401 when RequireIngestionToken is on and the token is missing or wrong", TestReceiveInventoryRejectsWithoutValidTokenWhenRequired);
+            allPassed &= SelfTestCheck(output, "Early new-version reports survive deployment completion", TestEarlyReportSurvivesDeploymentCompletion);
+            allPassed &= SelfTestCheck(output, "Old reports and client clocks cannot confirm deployment", TestOldReportsCannotConfirmDeployment);
+            allPassed &= SelfTestCheck(output, "Late reports clear pending deployment markers", TestLateReportClearsDeploymentMarker);
             allPassed &= SelfTestCheck(output, "PatchClientReportVersionAfterInstall updates a target's stored clientVersion", TestPatchClientReportVersionAfterInstallUpdatesVersion);
             allPassed &= SelfTestCheck(output, "PatchClientReportVersionAfterInstall's lastInstalledAtUtc is cleared once a real report overwrites the file", TestPatchClientReportVersionAfterInstallFieldClearedByRealReport);
             allPassed &= SelfTestCheck(output, "PatchClientReportVersionAfterInstall is a no-op when the target has no stored report yet", TestPatchClientReportVersionAfterInstallMissingReport);
@@ -12476,7 +12493,7 @@ document.getElementById('loginForm').addEventListener('submit', function (event)
                 ServerOptions options = new ServerOptions();
                 options.DataPath = dataPath;
                 InventoryServer server = new InventoryServer(options);
-                server.PatchClientReportVersionAfterInstall(computerName, "0.2.0", null);
+                server.PatchClientReportVersionAfterInstall(computerName, "0.2.0", null, DateTime.UtcNow);
 
                 JavaScriptSerializer serializer = CreateJsonSerializer();
                 Dictionary<string, object> report = serializer.Deserialize<Dictionary<string, object>>(File.ReadAllText(reportPath, Encoding.UTF8));
@@ -12519,7 +12536,7 @@ document.getElementById('loginForm').addEventListener('submit', function (event)
                 ServerOptions options = new ServerOptions();
                 options.DataPath = dataPath;
                 InventoryServer server = new InventoryServer(options);
-                server.PatchClientReportVersionAfterInstall(computerName, "0.2.0", null);
+                server.PatchClientReportVersionAfterInstall(computerName, "0.2.0", null, DateTime.UtcNow);
 
                 JavaScriptSerializer serializer = CreateJsonSerializer();
                 string freshClientPayload = "{\"computerName\":\"PATCH-TEST-02\",\"clientVersion\":\"0.2.0\"}";
@@ -12549,7 +12566,7 @@ document.getElementById('loginForm').addEventListener('submit', function (event)
                 InventoryServer server = new InventoryServer(options);
                 // A target that has never reported at all yet - should not
                 // throw and should not create a new file out of nowhere.
-                server.PatchClientReportVersionAfterInstall("NEVER-REPORTED-01", "0.2.0", null);
+                server.PatchClientReportVersionAfterInstall("NEVER-REPORTED-01", "0.2.0", null, DateTime.UtcNow);
 
                 if (Directory.GetFiles(dataPath, "*.json").Length != 0)
                 {

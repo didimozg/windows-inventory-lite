@@ -3983,10 +3983,8 @@
   // A cheap "did anything meaningful change" signal: each client's name
   // and most recent report timestamp, sorted for a stable order
   // regardless of how the server orders its response. Deliberately not a
-  // full JSON diff of every field (software lists, hardware specs, etc.)
-  // - a new/removed client or an updated report timestamp is what "new
-  // data arrived" means here, and that's cheap to compute on every poll
-  // tick. Not based on the server's own generatedAt field, which is the
+  // full JSON diff: include receipt and deployment metadata so a pending
+  // badge can change even when report timestamps stay within one second. Not based on the server's own generatedAt field, which is the
   // HTTP response's build time (DateTime.UtcNow on every call, server
   // side), not the data's time - it differs on every poll regardless of
   // whether anything changed.
@@ -3998,7 +3996,7 @@
       // update (which advances sourceUpdatedAt but not collectedAt - see
       // ApplyAdSyncFields server-side) would otherwise never change the
       // fingerprint and the poll would silently skip it.
-      .map(c => (c.computerName || '') + '|' + (c.collectedAt || '') + '|' + (c.sourceUpdatedAt || ''))
+      .map(c => [c.computerName, c.collectedAt, c.sourceUpdatedAt, c.lastInventoryReceivedAtUtc, c.clientVersion, c.lastInstalledAtUtc].map(value => value || '').join('|'))
       .sort()
       .join(';');
   }
@@ -4684,7 +4682,7 @@
   // site. Keep this list in sync with what that test file actually needs -
   // it is not meant to become a general-purpose export of the whole app.
   if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { normalizeClientReport, getClientSoftware, stampClientPlatform, allClientSortValue, renderMonitorInventory, getMonitorGroups, monitorSortValue,
+    module.exports = { normalizeClientReport, getClientSoftware, stampClientPlatform, allClientSortValue, renderMonitorInventory, getMonitorGroups, monitorSortValue, computeClientsFingerprint,
       text, formatDateTime, formatInstallDate, escapeHtml, escapeHtmlOrEmpty,
       isStale, safeId, versionSortKey, formatFileSize, applySort, paginate
     };

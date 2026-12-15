@@ -4,7 +4,7 @@
 [![CI](https://img.shields.io/github/actions/workflow/status/didimozg/windows-inventory-lite/ci.yml?branch=feature/windows-inventory-only&label=CI)](https://github.com/didimozg/windows-inventory-lite/actions/workflows/ci.yml)
 [![License](https://img.shields.io/github/license/didimozg/windows-inventory-lite)](./LICENSE)
 
-Windows-сервер инвентаризации **2.2.0**, Windows-клиент **0.22.0**. Ветка `feature/windows-inventory-only` содержит инвентаризацию и управление Windows-агентом. Сервер и Windows-клиент имеют независимые версии.
+Windows-сервер инвентаризации **2.2.1**, Windows-клиент **0.22.0**. Ветка `feature/windows-inventory-only` содержит инвентаризацию и управление Windows-агентом. Сервер и Windows-клиент имеют независимые версии.
 
 ## Назначение
 

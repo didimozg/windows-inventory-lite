@@ -6,6 +6,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 **Versioning:** server and Windows client versions advance independently. Earlier entries retain their historical component versions.
 
+## [2.2.1] - 2026-12-15
+
+Server/dashboard 2.2.1; Windows client remains 0.22.0.
+
+- Keep a new-version inventory report that arrives before the WinRM installer finishes instead of marking it AWAITING REPORT again.
+- Record server-owned receipt timestamps and compare them with each target deployment start; client clocks, old-version reports and optimistic version patches do not confirm a deployment.
+- Refresh client rows when receipt time, version or pending-deployment state changes, including changes within the same timestamp second.
+- Add regression coverage for early/late reports, old snapshots and client clock skew.
+
 ## [2.2.0] - 2026-12-15
 
 Server/dashboard 2.2.0; Windows client 0.22.0.

@@ -4,7 +4,7 @@
 [![CI](https://img.shields.io/github/actions/workflow/status/didimozg/windows-inventory-lite/ci.yml?branch=feature/windows-inventory-only&label=CI)](https://github.com/didimozg/windows-inventory-lite/actions/workflows/ci.yml)
 [![License](https://img.shields.io/github/license/didimozg/windows-inventory-lite)](./LICENSE)
 
-Windows inventory server **2.2.0** and Windows client **0.22.0**. This branch provides Windows inventory and agent management. Server and client versions advance independently.
+Windows inventory server **2.2.1** and Windows client **0.22.0**. This branch provides Windows inventory and agent management. Server and client versions advance independently.
 
 ## Scope
 

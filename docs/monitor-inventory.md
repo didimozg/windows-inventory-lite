@@ -1,6 +1,6 @@
 # Monitor inventory
 
-Server/dashboard 2.2.0; Windows client 0.22.0. The collector prioritizes manufacturer, model and approximate physical diagonal. It does not implement the separate asset/workplace register.
+Server/dashboard 2.2.1; Windows client 0.22.0. The collector prioritizes manufacturer, model and approximate physical diagonal. It does not implement the separate asset/workplace register.
 
 ## Sources and fallback
 

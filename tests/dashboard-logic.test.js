@@ -320,6 +320,18 @@ check('Hardware monitors distinguish size variants and keep unknown sizes sortab
   if (sorted[0].diagonalInches !== 24 || sorted[2].diagonalInches !== null) return 'unknown size was not sorted last';
 });
 
+check('client polling notices deployment markers, versions and receipt times even when client timestamps stay unchanged', () => {
+  const client = { computerName: 'PC', collectedAt: '1990-01-01T00:00:00Z', sourceUpdatedAt: '2026-12-15T12:00:00Z', clientVersion: '0.21.0' };
+  const before = dashboard.computeClientsFingerprint([client]);
+  for (const [key, value] of Object.entries({ clientVersion: '0.22.0', lastInventoryReceivedAtUtc: '2026-12-15T12:00:00.1234567Z', lastInstalledAtUtc: '2026-12-15T12:00:00Z' })) {
+    if (dashboard.computeClientsFingerprint([{ ...client, [key]: value }]) === before) return key + ' change did not invalidate the rendered table';
+  }
+  const pending = { ...client, lastInstalledAtUtc: '2026-12-15T12:00:00Z' };
+  if (dashboard.computeClientsFingerprint([pending]) === before) return 'clearing the pending marker would not redraw the row';
+  const other = { ...client, computerName: 'OTHER' };
+  if (dashboard.computeClientsFingerprint([client, other]) !== dashboard.computeClientsFingerprint([other, client])) return 'source ordering changed the fingerprint';
+});
+
 console.log('');
 console.log(passed + ' passed, ' + failed + ' failed');
 process.exit(failed === 0 ? 0 : 1);

@@ -1,6 +1,6 @@
 # HTTP API reference
 
-Server 2.2.0 serves Windows inventory and Windows agent management. See [all dispatch routes](./api-route-inventory.md) for the complete surface.
+Server 2.2.1 serves Windows inventory and Windows agent management. See [all dispatch routes](./api-route-inventory.md) for the complete surface.
 
 ## Authentication
 
@@ -41,3 +41,7 @@ Retained logs cover Windows agent deployment jobs, ingestion rejections and debu
 ## Limits and removed routes
 
 Headers are limited to 64 KiB and request bodies to 16 MiB. A body must match Content-Length. Duplicate framing headers, unsupported Transfer-Encoding and truncated bodies return 400. Unknown routes return 404. Linux inventory/SSH, WSUS, software job polling and installer catalog routes are absent in this branch.
+
+## Deployment report confirmation
+
+Ingestion sets server-owned `lastInventoryReceivedAtUtc` and removes `lastInstalledAtUtc` from incoming payloads. A successful WinRM push patches the stored version and sets the pending marker only if no genuine matching-version report was accepted since that target's deployment started. The comparison uses server receipt time, not the client clock. Existing pending markers from older server versions clear on the next accepted inventory report; the update does not infer past delivery from old report timestamps.
