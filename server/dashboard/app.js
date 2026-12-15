@@ -499,7 +499,15 @@
     }
   }
 
-  function allClientSortValue(client, key) { return clientSortValue(client, key === "name" ? "computerName" : key === "items" ? "software" : key); }
+  function allClientSortValue(client, key) {
+    const clientKeys = {
+      name: 'computerName',
+      items: 'softwareCount',
+      activation: 'windowsActivated',
+      officeActivation: 'officeActivated'
+    };
+    return clientSortValue(client, clientKeys[key] || key);
+  }
 
   function softwareSortValue(group, key) {
     switch (key) {
@@ -4134,7 +4142,7 @@
         current.dir = 1;
       }
       if (state.page[table] !== undefined) state.page[table] = 1;
-      else if (table === 'updates') {
+      if (table === 'updates') {
         renderMergedUpdatesTable();
       } else if (table === 'licenseKeySources') {
         renderLicenseKeySources();
@@ -4573,7 +4581,7 @@
   // site. Keep this list in sync with what that test file actually needs -
   // it is not meant to become a general-purpose export of the whole app.
   if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { normalizeClientReport, getClientSoftware, stampClientPlatform,
+    module.exports = { normalizeClientReport, getClientSoftware, stampClientPlatform, allClientSortValue,
       text, formatDateTime, formatInstallDate, escapeHtml, escapeHtmlOrEmpty,
       isStale, safeId, versionSortKey, formatFileSize, applySort, paginate
     };

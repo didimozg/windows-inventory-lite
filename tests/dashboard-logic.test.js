@@ -251,6 +251,34 @@ check('Windows update selection enables the push button and clearing it disables
   if (stubElements.get('updatesPushButton').disabled !== true) return 'clearing selection did not disable the push button';
 });
 
+check('Clients headers map to report fields for software counts and activation', () => {
+  const client = { computerName: 'TEST-PC', software: [{ name: 'One' }, { name: 'Two' }],
+    activation: { windows: { activated: true }, office: { activated: false } } };
+  if (dashboard.allClientSortValue(client, 'name') !== 'test-pc') return 'Computer header did not use the computer name';
+  if (dashboard.allClientSortValue(client, 'items') !== 2) return 'Software header did not use the installed software count';
+  if (dashboard.allClientSortValue(client, 'activation') !== 1) return 'Activation header did not use Windows activation';
+  if (dashboard.allClientSortValue(client, 'officeActivation') !== 0) return 'Office dashboard sort did not use Office activation';
+});
+
+check('clicking a paginated Clients header immediately redraws its ascending and descending indicators', () => {
+  const classes = new Set();
+  const header = { dataset: { sortTable: 'clients', sortKey: 'clientVersion' }, classList: {
+    remove: (...names) => names.forEach(name => classes.delete(name)),
+    add: name => classes.add(name)
+  } };
+  const originalQuery = stubDocument.querySelectorAll;
+  stubDocument.querySelectorAll = selector => selector === 'th[data-sort-key]' ? [header] : [];
+  const event = { target: { closest: selector => selector === 'th[data-sort-key]' ? header : null } };
+  try {
+    for (const listener of documentListeners.get('click') || []) listener(event);
+    if (!classes.has('sort-asc')) return 'first click did not redraw ascending sorting';
+    for (const listener of documentListeners.get('click') || []) listener(event);
+    if (!classes.has('sort-desc')) return 'second click did not redraw descending sorting';
+  } finally {
+    stubDocument.querySelectorAll = originalQuery;
+  }
+});
+
 console.log('');
 console.log(passed + ' passed, ' + failed + ' failed');
 process.exit(failed === 0 ? 0 : 1);

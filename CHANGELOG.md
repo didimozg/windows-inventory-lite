@@ -6,6 +6,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 **Versioning:** server and Windows client versions advance independently. Earlier entries retain their historical component versions.
 
+## [2.0.2] - 2026-12-15
+
+Server/dashboard 2.0.2; Windows client remains 0.20.0.
+
+- Remove the obsolete selection header from Clients so its ten headings align with the ten row cells.
+- Redraw paginated tables immediately after a sort click, while resetting the selected page to the first page.
+- Restore Clients sorting by installed software count, Windows activation and the Office activation dashboard shortcut.
+- Add regression tests for Clients sort keys and immediate ascending/descending redraws.
+
 ## [2.0.1] - 2026-12-15
 
 Server/dashboard 2.0.1; Windows client remains 0.20.0.
