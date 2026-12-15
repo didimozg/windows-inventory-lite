@@ -4,7 +4,7 @@
 [![CI](https://img.shields.io/github/actions/workflow/status/didimozg/windows-inventory-lite/ci.yml?branch=feature/windows-inventory-only&label=CI)](https://github.com/didimozg/windows-inventory-lite/actions/workflows/ci.yml)
 [![License](https://img.shields.io/github/license/didimozg/windows-inventory-lite)](./LICENSE)
 
-Windows inventory server **2.1.0** and Windows client **0.21.0**. This branch provides Windows inventory and agent management. Server and client versions advance independently.
+Windows inventory server **2.2.0** and Windows client **0.22.0**. This branch provides Windows inventory and agent management. Server and client versions advance independently.
 
 ## Scope
 
@@ -51,7 +51,7 @@ For GPO deployment, use `src/New-ClientGpoPackage.ps1` and `deploy/client/Deploy
 
 ## Monitor pilot
 
-The Windows agent reports monitor manufacturer, model and an approximate diagonal when EDID data is available. Expand a computer in Clients to see its monitors. A missing or failed scan is shown separately from a successful scan with no active monitors.
+The Windows agent reports monitor manufacturer, model and an approximate diagonal when EDID data is available. Expand a computer in Clients to see its monitors, or use Hardware > Monitors for grouped quantities and connected computers. A missing or failed scan is shown separately from a successful scan with no active monitors.
 
 Run a local, read-only monitor scan without uploading inventory or changing services:
 
@@ -60,13 +60,13 @@ Run a local, read-only monitor scan without uploading inventory or changing serv
 # Use the net35 build on computers targeting .NET Framework 3.5.
 ```
 
-Exit code 0 means both WMI queries completed; 2 means partial or unavailable data. See [monitor inventory](./docs/monitor-inventory.md) for field meanings and pilot limitations.
+Exit code 0 means monitor collection succeeded; 2 means partial or unavailable data. The pilot includes per-source WMI/registry diagnostics. See [monitor inventory](./docs/monitor-inventory.md) for field meanings and pilot limitations.
 
 ## Configuration and upgrade
 
 Configuration uses installer parameters, client CLI arguments and `server-config.json`. `.env.example` documents the optional client token environment variables; the application does not load dotenv files.
 
-This branch intentionally removes the retired APIs and background tasks. Existing data directories are not deleted by an upgrade. Old configuration fields are ignored; the server installer omits retired feature settings when saving configuration. Upgrade Windows agents to 0.21.0. The inventory acknowledgement retains the legacy `config.update.version` field together with target-specific version fields so existing Windows agents can still discover their own update.
+This branch intentionally removes the retired APIs and background tasks. Existing data directories are not deleted by an upgrade. Old configuration fields are ignored; the server installer omits retired feature settings when saving configuration. Upgrade Windows agents to 0.22.0. The inventory acknowledgement retains the legacy `config.update.version` field together with target-specific version fields so existing Windows agents can still discover their own update.
 
 See [API reference](./docs/api-reference.md), [parameter reference](./docs/parameters-reference.md), [security notes](./docs/threat-model.md), [self-update signing](./docs/self-update-signing.md), [memory behavior](./docs/server-memory.md) and [version history](./CHANGELOG.md). Changelog entries before 2.0.0 describe the full-featured releases on the main line.
 

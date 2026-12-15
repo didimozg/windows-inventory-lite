@@ -13,6 +13,9 @@ namespace WindowsInventoryLite
             if (report.TryGetValue("monitorCollectionStatus", out status) &&
                 !(Object.Equals(status, "ok") || Object.Equals(status, "partial") || Object.Equals(status, "unavailable")))
             { error = "monitorCollectionStatus must be ok, partial or unavailable"; return false; }
+            object diagnostics;
+            if (report.TryGetValue("monitorCollectionDiagnostics", out diagnostics) && !(diagnostics is Dictionary<string, object>))
+            { error = "monitorCollectionDiagnostics must be an object"; return false; }
             object value;
             ArrayList monitors = report.TryGetValue("monitors", out value) ? value as ArrayList : null;
             if (monitors == null) return true;
@@ -24,6 +27,8 @@ namespace WindowsInventoryLite
                     { error = "monitors." + field + " must be a string"; return false; }
                 if (monitor.TryGetValue("active", out value) && value != null && !(value is bool))
                 { error = "monitors.active must be a boolean"; return false; }
+                if (monitor.TryGetValue("present", out value) && value != null && !(value is bool))
+                { error = "monitors.present must be a boolean"; return false; }
                 if (monitor.TryGetValue("diagonalInches", out value) && value != null)
                 {
                     if (!(value is int || value is long || value is double || value is decimal))

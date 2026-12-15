@@ -1,6 +1,6 @@
 # Parameters and configuration reference
 
-Windows inventory branch: server 2.1.0 and Windows client 0.21.0. Build/install scripts target Windows PowerShell 5.1. Run service and firewall changes from an elevated shell.
+Windows inventory branch: server 2.2.0 and Windows client 0.22.0. Build/install scripts target Windows PowerShell 5.1. Run service and firewall changes from an elevated shell.
 
 ## Deploy-ClientGpo.ps1
 
@@ -184,7 +184,7 @@ Use Settings to change inventory interval, stale threshold, USB display, AD mode
 
 ## Monitor pilot CLI
 
-`WindowsInventoryLiteClient-net35.exe --monitor-pilot` and the net40 equivalent print monitor-only JSON to stdout without sending reports, changing service state or applying self-updates. This diagnostic mode runs before ordinary client option parsing. Exit 0: both provider queries completed, including a valid empty result. Exit 2: partial/unavailable collection. See [monitor inventory](./monitor-inventory.md).
+`WindowsInventoryLiteClient-net35.exe --monitor-pilot` and the net40 equivalent print monitor-only JSON to stdout without sending reports, changing service state or applying self-updates. This diagnostic mode runs before ordinary client option parsing. The pilot inspects both WMI and present-device registry EDID and includes per-source diagnostics. Exit 0: effective collection succeeded, including valid empty observations. Exit 2: partial/unavailable collection. See [monitor inventory](./monitor-inventory.md).
 
 ## Environment
 

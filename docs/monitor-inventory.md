@@ -1,60 +1,56 @@
-# Monitor inventory pilot
+# Monitor inventory
 
-Server/dashboard 2.1.0; Windows client 0.21.0. The pilot prioritizes manufacturer, model and physical diagonal. It does not implement the separate asset/workplace register.
+Server/dashboard 2.2.0; Windows client 0.22.0. The collector prioritizes manufacturer, model and approximate physical diagonal. It does not implement the separate asset/workplace register.
 
-## Collection
+## Sources and fallback
 
-The Windows agent queries `root\wmi` for active `WmiMonitorID` and `WmiMonitorBasicDisplayParams` records. It joins them by case-insensitive instance name, not enumeration order or model name. Identical monitors attached through different instances remain separate observations. No external tool, internet lookup or extra polling timer is required.
+The Windows agent queries active `WmiMonitorID` and `WmiMonitorBasicDisplayParams` records in `root\wmi`. It joins them by case-insensitive instance name. If WMI is unavailable, empty or missing required display information, the collector enumerates present monitor-class devices with SetupAPI `DIGCF_PRESENT` and reads their `Device Parameters\EDID` registry value. It does not scan all historical monitor registry keys.
 
-EDID arrays are decoded as bounded, NUL-terminated text. A small static vendor-code table supplies readable names for common manufacturers, including Samsung, Philips and ViewSonic. An explicit brand prefix in the model name can supply a readable label for an unknown vendor code. Other codes stay visible without guessing a manufacturer. The raw code remains in `manufacturerCode`.
+The registry parser validates the 128-byte EDID base header, version, checksum and packed manufacturer identifier, and decodes the display-name and serial descriptors. Unsupported, truncated or invalid data stays unknown. WMI and registry observations are correlated by device instance, removing WMI's numeric instance suffix. Separate devices with identical names remain separate observations. Missing WMI fields can be enriched; known values are preserved. No internet lookup, external executable or extra polling timer is needed.
 
-Diagonal in inches is `sqrt(widthCm^2 + heightCm^2) / 2.54`, rounded to one decimal place. EDID dimensions are rounded to whole centimeters, so the UI labels the result approximate. Zero, absent or invalid dimensions produce a null value. The collector does not infer screen size from model digits, resolution or aspect ratio.
+A short static vendor table supplies readable names for common codes. An explicit brand in the reported model name can supply a label for an unknown code. Other codes remain visible without guessing a manufacturer. `manufacturerCode` preserves the original code.
 
-Both WMI queries request only active records. Each query uses a five-second connection timeout, a five-second enumeration timeout and an elapsed-time guard. Provider calls must honor their WMI timeouts; these are not an independent process watchdog. Enumeration and emitted output are capped at 32 records. COM-backed objects and collections are disposed. Failed/unsupported providers do not fail the ordinary inventory cycle.
+Diagonal in inches is `sqrt(widthCm^2 + heightCm^2) / 2.54`, rounded to one decimal. EDID dimensions are rounded to whole centimeters, so the UI labels the result approximate. Zero or missing dimensions remain unknown. Model digits, resolution and aspect ratio are not used to guess size.
 
-## Report fields
+WMI connection and enumeration timeouts are five seconds per phase; elapsed-time guards and 32-record limits bound enumeration/output. Present-device enumeration also has a five-second elapsed guard and a 32-device limit. These controls depend on the provider/native calls returning; they are not a process watchdog. WMI collections, objects, registry keys and SetupAPI device lists are released.
 
-```json
-{
-  "monitorCollectionStatus": "ok",
-  "monitors": [{
-    "manufacturer": "Samsung",
-    "manufacturerCode": "SAM",
-    "model": "Example model",
-    "diagonalInches": 24.0,
-    "active": true,
-    "source": "wmi-edid"
-  }]
-}
-```
+## Fields and status
 
-Records also contain an instance name and optional product code and serial number. These identifiers are diagnostic observations, not permanent asset IDs. The pilot does not collect desktop resolution, primary-display selection or window arrangement.
+`monitors` is an array of observations with optional `manufacturer`, `manufacturerCode`, `model`, `diagonalInches`, `productCode`, `serialNumber`, and `instanceName`. `source` is `wmi-edid`, `registry-edid` or `wmi-edid+registry-edid`. WMI can report `active:true`; registry observations use `present:true` and `active:null`, since presence does not establish desktop activation. No desktop resolution or primary-display selection is collected.
 
-- `ok`: both queries completed, including a valid result with no active monitors.
-- `partial`: one query failed or enumeration reached a safety limit; available records are still included.
-- `unavailable`: neither query completed successfully. Some records may still have been read before an enumeration failure.
+`monitorCollectionStatus` describes effective collection:
 
-The server accepts reports from older clients without monitor fields. It validates collection shape, text/boolean types, diagonal range and the 32-record limit. A failed scan, empty partial scan or legacy report retains the previous observation and marks it `monitorDataStale`. `monitorObservedAt` preserves the original server observation time in that case. A successful empty scan clears old observations. Nonempty partial scans replace the current observation with the available subset and show a warning. This is not a historical monitor registry.
+- `ok`: WMI completed successfully or present-device EDID supplied a complete usable fallback. A successful empty observation is possible.
+- `partial`: only part of the collection succeeded or present devices could not all be read/validated.
+- `unavailable`: neither source provided usable observations after WMI failed.
 
-Clients details display the manufacturer, model and approximate diagonal, plus serial number when supplied. Search includes monitor manufacturer/model. Missing fields, unsupported collection and stale observations have distinct messages. Existing top-level table columns are unchanged.
+`monitorCollectionDiagnostics` records `wmiIdentity`, `wmiDimensions` and `registryEdid`, each with status, record count and a reason when available. WMI reasons include class/namespace errors, access denial or safety limits. Registry reasons include SetupAPI errors and present devices without valid readable EDID. Ordinary collection can mark registry fallback `not-needed`.
+
+The server validates optional fields and preserves compatibility with older reports. Failed scans, empty partial scans and legacy reports retain the previous observation with `monitorDataStale:true`; `monitorObservedAt` preserves its timestamp. Successful empty scans clear previous observations. Nonempty partial observations replace the available subset and show a warning. This is not an asset history or a reliable fleet-wide unique-device count.
+
+## Dashboard
+
+Expanded Clients details show manufacturer, model, approximate size and any reported serial number. Search includes manufacturer/model.
+
+Hardware > Monitors groups observations by manufacturer, model and size. Monitor count counts individual records, including two identical monitors on one computer; computer count counts distinct computers. Expand the computer count for per-computer quantities and last-known markers. The section supports sorting, search, pagination and CSV export. Coverage text distinguishes successful empty, partial, unavailable, legacy and retained data.
 
 ## Local pilot
 
 ```powershell
-.\src\Build-Client.ps1 -TargetFramework Net40 -OutputPath .\build\WindowsInventoryLiteClient-net40.exe
 .\build\WindowsInventoryLiteClient-net40.exe --monitor-pilot |
     Out-File -LiteralPath .\monitor-pilot.json -Encoding utf8
 $LASTEXITCODE
 ```
 
-The diagnostic command prints only monitor data, client version and collection time. It does not send inventory, install a service or apply a self-update. Exit 0 means both queries completed; exit 2 means partial or unavailable results. Use the Net35 build on its supported target computers.
+Use Net35 on its supported target systems. The command inspects WMI and present-device registry EDID even if WMI already succeeded, prints monitor JSON with diagnostics, and does not upload data, modify services or self-update. Exit 0 means effective collection succeeded; exit 2 means partial/unavailable data.
 
-Test one ordinary workstation, multiple identical displays, a laptop/internal panel, a dock or adapter and a headless/RDP case. Compare count, model and approximate size with physical devices. Test under the deployed service identity as well as an interactive account: a successful interactive scan does not prove identical service-session coverage. Virtual displays and panel manufacturer codes may differ from the brand on the enclosure. Missing or duplicate serial numbers are permitted.
+Test ordinary PCs, multiple identical displays, laptops, docks and RDP/headless cases. Compare count/model/size with physical devices. A successful interactive scan does not prove identical service-session coverage. `ok` plus an empty list means the sources supplied no usable attached-display observations; it does not prove there is no physical monitor. `unavailable` alone does not identify RDP as the cause. Virtual displays can lack EDID, and panel vendor names can differ from the enclosure brand.
 
-When deploying the pilot, update the server/dashboard first, then selected Windows agents. Monitor collection becomes part of each normal inventory report; no extra installation parameter is needed. Existing self-update fields, including `config.update.version`, remain unchanged.
+For empty/unavailable results, retain the source diagnostics and compare an elevated local-console run with the RDP/service context where possible. Update server/dashboard first, then selected agents. Existing self-update acknowledgement fields, including `config.update.version`, remain unchanged.
 
 ## References
 
 - [Microsoft: WmiMonitorID](https://learn.microsoft.com/en-us/windows/win32/wmicoreprov/wmimonitorid)
-- [Microsoft: WmiMonitorBasicDisplayParams](https://learn.microsoft.com/en-us/windows/win32/wmicoreprov/wmimonitorbasicdisplayparams)
+- [Microsoft: physical dimensions](https://learn.microsoft.com/en-us/windows/win32/wmicoreprov/wmimonitorbasicdisplayparams)
+- [Microsoft: SetupDiGetClassDevs and DIGCF_PRESENT](https://learn.microsoft.com/en-us/windows/win32/api/setupapi/nf-setupapi-setupdigetclassdevsw)
 - [UEFI PNP vendor registry](https://uefi.org/PNP_ID_List)

@@ -47,6 +47,7 @@
       hwCpu: { key: 'name', dir: 1 },
       hwDisk: { key: 'model', dir: 1 },
       hwRam: { key: 'totalMb', dir: -1 },
+      hwMonitor: { key: 'manufacturer', dir: 1 },
       licenses: { key: 'name', dir: 1 },
       licenseKeySources: { key: 'product', dir: 1 },
       licensesKeys: { key: 'computer', dir: 1 },
@@ -58,14 +59,14 @@
 
 
     },
-    page: { clients: 1, software: 1, hwCpu: 1, hwDisk: 1, hwRam: 1,  updates: 1, ingestionRejections: 1, licensesKeys: 1 },
+    page: { clients: 1, software: 1, hwCpu: 1, hwDisk: 1, hwRam: 1, hwMonitor: 1, updates: 1, ingestionRejections: 1, licensesKeys: 1 },
     // clients/software start at a reasonable fallback and are corrected to
     // the real viewport-fitting value the first time their table becomes
     // visible (see computeLiveRowsPerPage/recalculateActivePagination).
     // hwCpu/hwDisk/hwRam are fixed (see HW_PAGE_SIZE) - the three Hardware
     // sub-tables render stacked in one view and are rarely large enough to
     // need viewport-adaptive sizing.
-    pageSize: { clients: 20, software: 20, hwCpu: 20, hwDisk: 20, hwRam: 20,  updates: 20, ingestionRejections: 20, licensesKeys: 20 },
+    pageSize: { clients: 20, software: 20, hwCpu: 20, hwDisk: 20, hwRam: 20, hwMonitor: 20, updates: 20, ingestionRejections: 20, licensesKeys: 20 },
     // Prefixed keys ('client:'/'software:'/'hw:' + id) so the three
     // separate data-*-details attribute namespaces can't collide in one
     // Set. Drives each render function's initial hidden/visible class for
@@ -3015,6 +3016,81 @@
     return Array.from(groups.values()).sort((a, b) => a.name.localeCompare(b.name));
   }
 
+  function getMonitorGroups(clients) {
+    const groups = new Map();
+    for (const client of clients) {
+      const monitors = Array.isArray(client.monitors) ? client.monitors : [];
+      for (const monitor of monitors.slice(0, 32)) {
+        if (!monitor || typeof monitor !== 'object' || Array.isArray(monitor) || monitor.active === false) continue;
+        const manufacturer = typeof monitor.manufacturer === 'string' && monitor.manufacturer.trim()
+          ? monitor.manufacturer.trim() : typeof monitor.manufacturerCode === 'string' ? monitor.manufacturerCode.trim() : '';
+        const model = typeof monitor.model === 'string' ? monitor.model.trim() : '';
+        const size = monitor.diagonalInches;
+        const diagonalInches = typeof size === 'number' && Number.isFinite(size) && size > 0 && size <= 150 ? Math.round(size * 10) / 10 : null;
+        const key = JSON.stringify([manufacturer.toLowerCase(), model.toLowerCase(), diagonalInches]);
+        if (!groups.has(key)) groups.set(key, { key, manufacturer, model, diagonalInches, count: 0, lastKnownCount: 0, computers: [], computerIndex: new Map() });
+        const group = groups.get(key);
+        group.count++;
+        if (client.monitorDataStale === true) group.lastKnownCount++;
+        const clientKey = clientGroupKey(client);
+        if (!group.computerIndex.has(clientKey)) {
+          const entry = { client, count: 0, stale: client.monitorDataStale === true };
+          group.computerIndex.set(clientKey, entry);
+          group.computers.push(entry);
+        }
+        group.computerIndex.get(clientKey).count++;
+      }
+    }
+    return Array.from(groups.values());
+  }
+
+  function monitorSortValue(group, key) {
+    if (key === 'computers') return group.computers.length;
+    if (key === 'count' || key === 'diagonalInches') return group[key];
+    return (group[key] || '').toLowerCase();
+  }
+
+  function filteredMonitorGroups(clients, query) {
+    const { key, dir } = state.sort.hwMonitor;
+    return applySort(getMonitorGroups(clients).filter(g => hwMatches([g.manufacturer, g.model, g.diagonalInches,
+      ...g.computers.map(e => clientDisplayName(e.client))].join(' '), query)), g => monitorSortValue(g, key), dir);
+  }
+
+  function exportHardwareMonitors() {
+    const groups = filteredMonitorGroups(filterClientsByOs(getAllClients(), state.osFilter.hardware), byId('searchInput').value.trim());
+    const rows = [['Manufacturer', 'Model', 'Approximate diagonal inches', 'Monitors', 'Last-known monitors', 'Computers', 'Connections']].concat(
+      groups.map(g => [g.manufacturer, g.model, g.diagonalInches == null ? '' : g.diagonalInches, g.count, g.lastKnownCount, g.computers.length,
+        g.computers.map(e => `${clientDisplayName(e.client)}: ${e.count}${e.stale ? ' (last known)' : ''}`).join('; ')])
+    );
+    downloadCsv('hardware-monitors-' + csvDate() + '.csv', rows);
+  }
+
+  function renderHardwareMonitors(clients, query) {
+    const groups = filteredMonitorGroups(clients, query);
+    const paged = paginate(groups, state.page.hwMonitor, state.pageSize.hwMonitor);
+    state.page.hwMonitor = paged.page;
+    byId('hwMonitorBody').innerHTML = paged.items.map(g => {
+      const id = safeId('monitor:' + g.key);
+      const hidden = state.expandedDetails.has('hw:' + id) ? '' : 'hidden';
+      const computers = g.computers.map(e => hardwareComputerItem(e.client,
+        `<small>${e.count} monitor${e.count === 1 ? '' : 's'}${e.stale ? ' (last known)' : ''}</small>`)).join('');
+      return `<tr><td>${escapeHtml(g.manufacturer)}</td><td>${escapeHtml(g.model)}</td>
+        <td>${g.diagonalInches == null ? 'Unknown' : `Approx. ${g.diagonalInches.toFixed(1)} in`}</td><td>${g.count}${g.lastKnownCount ? `<small>${g.lastKnownCount} last known</small>` : ''}</td>
+        <td><button class="link-button" type="button" data-hw="${id}">${g.computers.length} computer${g.computers.length === 1 ? '' : 's'}</button></td></tr>
+        <tr class="details-row ${hidden}" data-hw-details="${id}"><td colspan="5"><div class="details"><ul class="computer-list">${computers}</ul></div></td></tr>`;
+    }).join('') || '<tr><td colspan="5" class="empty">No matching monitor observations. Empty or unavailable scans do not identify attached equipment.</td></tr>';
+    const coverage = { ok: 0, empty: 0, partial: 0, unavailable: 0, legacy: 0, stale: 0 };
+    for (const client of clients) {
+      const status = client.monitorCollectionStatus;
+      if (['ok', 'partial', 'unavailable'].includes(status)) coverage[status]++;
+      else coverage.legacy++;
+      if (status === 'ok' && (!Array.isArray(client.monitors) || client.monitors.length === 0)) coverage.empty++;
+      if (client.monitorDataStale === true) coverage.stale++;
+    }
+    byId('hwMonitorCoverage').textContent = `Reported observations, grouped by manufacturer, model and approximate diagonal. Clients: ${coverage.ok} successful (${coverage.empty} empty), ${coverage.partial} partial, ${coverage.unavailable} unavailable, ${coverage.legacy} not reported; ${coverage.stale} with last-known data. Two identical monitors on one computer count as two monitors.`;
+    renderPager('hwMonitorPager', 'hwMonitor', paged.page, paged.totalPages, () => renderFilteredHardwarePage());
+  }
+
   // Cross-platform disk grouping. The key (model+type+sizeGb) is already
   // identical on both platforms, so it needs no normalization. usb is the
   // one asymmetric field - only Windows disks ever set it - and is computed
@@ -3776,6 +3852,7 @@
       });
     byId('hwRamBody').innerHTML = ramRows.join('') || '<tr><td colspan="2" class="empty">No RAM data.</td></tr>';
     renderPager('hwRamPager', 'hwRam', ramPage, ramTotalPages, () => renderFilteredHardwarePage());
+    renderHardwareMonitors(clients, query);
   }
 
   // Applies the .os-filter's current Hardware selection before delegating
@@ -4069,6 +4146,7 @@
     state.page.hwCpu = 1;
     state.page.hwDisk = 1;
     state.page.hwRam = 1;
+    state.page.hwMonitor = 1;
 
     render();
     {}
@@ -4151,6 +4229,7 @@
   byId('exportCpuBtn').addEventListener('click', exportHardwareCpu);
   byId('exportDiskBtn').addEventListener('click', exportHardwareDisk);
   byId('exportRamBtn').addEventListener('click', exportHardwareRam);
+  byId('exportMonitorsBtn').addEventListener('click', exportHardwareMonitors);
   document.addEventListener('click', e => {
     const th = e.target.closest('th[data-sort-key]');
     if (th) {
@@ -4333,6 +4412,7 @@
         state.page.hwCpu = 1;
         state.page.hwDisk = 1;
         state.page.hwRam = 1;
+        state.page.hwMonitor = 1;
         renderOsFilterActive();
         renderFilteredHardwarePage();
       }
@@ -4604,7 +4684,7 @@
   // site. Keep this list in sync with what that test file actually needs -
   // it is not meant to become a general-purpose export of the whole app.
   if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { normalizeClientReport, getClientSoftware, stampClientPlatform, allClientSortValue, renderMonitorInventory,
+    module.exports = { normalizeClientReport, getClientSoftware, stampClientPlatform, allClientSortValue, renderMonitorInventory, getMonitorGroups, monitorSortValue,
       text, formatDateTime, formatInstallDate, escapeHtml, escapeHtmlOrEmpty,
       isStale, safeId, versionSortKey, formatFileSize, applySort, paginate
     };

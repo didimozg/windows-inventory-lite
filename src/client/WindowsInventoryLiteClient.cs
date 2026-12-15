@@ -19,13 +19,13 @@ namespace WindowsInventoryLite
     internal sealed class Program
     {
         private const string ServiceName = "WindowsInventoryLiteClient";
-        internal const string ProductVersion = "0.21.0";
+        internal const string ProductVersion = "0.22.0";
 
         private static int Main(string[] args)
         {
             if (Array.IndexOf(args, "--monitor-pilot") >= 0)
             {
-                Dictionary<string, object> report = InventoryCollector.CollectMonitorInventory();
+                Dictionary<string, object> report = InventoryCollector.CollectMonitorInventory(true);
                 report["clientVersion"] = ProductVersion;
                 report["collectedAt"] = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ");
                 Console.WriteLine(new JavaScriptSerializer().Serialize(report));
@@ -450,6 +450,7 @@ namespace WindowsInventoryLite
             Dictionary<string, object> monitorInventory = CollectMonitorInventory();
             result["monitors"] = monitorInventory["monitors"];
             result["monitorCollectionStatus"] = monitorInventory["monitorCollectionStatus"];
+            result["monitorCollectionDiagnostics"] = monitorInventory["monitorCollectionDiagnostics"];
 
             return result;
         }
@@ -2230,6 +2231,9 @@ namespace WindowsInventoryLite
             allPassed &= SelfTestCheck(output, "ToEnrollUrl swaps the /api/v1/inventory suffix for /api/v1/client/enroll", TestToEnrollUrlSwapsInventorySuffix);
             allPassed &= SelfTestCheck(output, "TryEnrollIfNeededCore never calls postJson once Token is already set", TestTryEnrollIfNeededCoreSkipsWhenTokenAlreadySet);
             allPassed &= SelfTestCheck(output, "TryEnrollIfNeededCore never calls postJson when no EnrollmentToken is configured", TestTryEnrollIfNeededCoreSkipsWhenNoEnrollmentTokenConfigured);
+            allPassed &= SelfTestCheck(output, "Registry EDID parsing validates checksums and physical dimensions", TestRegistryEdidParsing);
+            allPassed &= SelfTestCheck(output, "Registry EDID enriches WMI without duplicate monitor instances", TestRegistryEdidSourceMerge);
+            allPassed &= SelfTestCheck(output, "Registry EDID recovers failed WMI scans and reports source diagnostics", TestRegistryEdidRecoveryAndDiagnostics);
             allPassed &= SelfTestCheck(output, "Monitor EDID text decoding handles missing and malformed data", TestMonitorTextDecoding);
             allPassed &= SelfTestCheck(output, "Monitor dimensions match instances and preserve identical models", TestMonitorJoinAndIdenticalModels);
             allPassed &= SelfTestCheck(output, "Monitor discovery preserves unknown data and ignores inactive devices", TestMonitorMissingAndUnknownData);

@@ -296,6 +296,30 @@ check('monitor collection states distinguish legacy, failed, empty and retained 
   if (malformed.monitors.length !== 1 || malformed.monitors[0].model !== '') return 'malformed monitor collection was retained';
 });
 
+check('Hardware monitor grouping counts devices separately from computers and retains last-known flags', () => {
+  const monitor = { manufacturer: 'Samsung', model: 'Fixture', diagonalInches: 24 };
+  const groups = dashboard.getMonitorGroups([
+    { computerName: 'PC-A', monitors: [monitor, { ...monitor }] },
+    { computerName: 'PC-B', monitorDataStale: true, monitors: [{ ...monitor, manufacturer: 'samsung' }] },
+    { computerName: 'EMPTY', monitors: [], monitorCollectionStatus: 'ok' },
+    { computerName: 'RDP', monitorCollectionStatus: 'unavailable' }
+  ]);
+  if (groups.length !== 1 || groups[0].count !== 3 || groups[0].computers.length !== 2) return 'device and computer counts were conflated';
+  if (groups[0].computers[0].count !== 2 || !groups[0].computers[1].stale || groups[0].lastKnownCount !== 1) return 'per-computer observations were lost';
+});
+
+check('Hardware monitors distinguish size variants and keep unknown sizes sortable without guessing', () => {
+  const groups = dashboard.getMonitorGroups([{ computerName: 'PC', monitors: [
+    { manufacturerCode: 'ZZZ', model: 'Same', diagonalInches: 24 },
+    { manufacturerCode: 'ZZZ', model: 'Same', diagonalInches: 27 },
+    { manufacturerCode: 'ZZZ', model: 'Same', diagonalInches: '27' },
+    { model: 'inactive', active: false }
+  ] }]);
+  if (groups.length !== 3 || groups.find(g => g.diagonalInches === null).count !== 1) return 'different or unknown diagonals were merged';
+  const sorted = dashboard.applySort(groups, g => dashboard.monitorSortValue(g, 'diagonalInches'), 1);
+  if (sorted[0].diagonalInches !== 24 || sorted[2].diagonalInches !== null) return 'unknown size was not sorted last';
+});
+
 console.log('');
 console.log(passed + ' passed, ' + failed + ' failed');
 process.exit(failed === 0 ? 0 : 1);

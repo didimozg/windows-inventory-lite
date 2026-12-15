@@ -14,23 +14,73 @@ namespace WindowsInventoryLite
 
         internal static Dictionary<string, object> CollectMonitorInventory()
         {
-            return CollectMonitorInventory(TryQueryMonitors);
+            return CollectMonitorInventory(false);
+        }
+
+        internal static Dictionary<string, object> CollectMonitorInventory(bool inspectFallback)
+        {
+            string identityReason = null, sizeReason = null;
+            MonitorQuery query = delegate(string text, out ArrayList rows)
+            {
+                string reason;
+                bool ok = TryQueryMonitors(text, out rows, out reason);
+                if (text.IndexOf("WmiMonitorID", StringComparison.Ordinal) >= 0) identityReason = reason;
+                else sizeReason = reason;
+                return ok;
+            };
+            Dictionary<string, object> result = CollectMonitorInventory(query, TryReadPresentMonitorEdids, inspectFallback);
+            Dictionary<string, object> diagnostics = (Dictionary<string, object>)result["monitorCollectionDiagnostics"];
+            ((Dictionary<string, object>)diagnostics["wmiIdentity"])["reason"] = identityReason;
+            ((Dictionary<string, object>)diagnostics["wmiDimensions"])["reason"] = sizeReason;
+            return result;
         }
 
         internal static Dictionary<string, object> CollectMonitorInventory(MonitorQuery query)
+        {
+            return CollectMonitorInventory(query, delegate(out ArrayList rows, out string reason) { rows = new ArrayList(); reason = null; return true; }, false);
+        }
+
+        private static Dictionary<string, object> MonitorDiagnostic(string status, int count, string reason)
+        {
+            Dictionary<string, object> result = new Dictionary<string, object>();
+            result["status"] = status; result["count"] = count; result["reason"] = reason;
+            return result;
+        }
+
+        internal static Dictionary<string, object> CollectMonitorInventory(MonitorQuery query, MonitorEdidQuery fallback, bool inspectFallback)
         {
             ArrayList identities, dimensions;
             bool idsAvailable = query("SELECT InstanceName, Active, ManufacturerName, UserFriendlyName, ProductCodeID, SerialNumberID FROM WmiMonitorID WHERE Active = TRUE", out identities);
             bool sizesAvailable = query("SELECT InstanceName, Active, MaxHorizontalImageSize, MaxVerticalImageSize FROM WmiMonitorBasicDisplayParams WHERE Active = TRUE", out dimensions);
             Dictionary<string, object> result = new Dictionary<string, object>();
-            result["monitors"] = BuildMonitorInventory(identities, dimensions);
-            result["monitorCollectionStatus"] = idsAvailable && sizesAvailable ? "ok" : idsAvailable || sizesAvailable ? "partial" : "unavailable";
+            ArrayList monitors = BuildMonitorInventory(identities, dimensions);
+            string status = idsAvailable && sizesAvailable ? "ok" : idsAvailable || sizesAvailable ? "partial" : "unavailable";
+            Dictionary<string, object> diagnostics = new Dictionary<string, object>();
+            diagnostics["wmiIdentity"] = MonitorDiagnostic(idsAvailable ? "ok" : "unavailable", identities.Count, null);
+            diagnostics["wmiDimensions"] = MonitorDiagnostic(sizesAvailable ? "ok" : "unavailable", dimensions.Count, null);
+            bool needsFallback = inspectFallback || monitors.Count == 0 || !idsAvailable || !sizesAvailable;
+            foreach (Dictionary<string, object> monitor in monitors)
+                if (MonitorValue(monitor, "manufacturer") == null || MonitorValue(monitor, "model") == null || MonitorValue(monitor, "diagonalInches") == null) needsFallback = true;
+            if (needsFallback)
+            {
+                ArrayList extra; string reason;
+                bool available = fallback(out extra, out reason);
+                diagnostics["registryEdid"] = MonitorDiagnostic(available ? "ok" : extra.Count > 0 ? "partial" : "unavailable", extra.Count, reason);
+                if (available && extra.Count > 0) status = "ok";
+                else if (extra.Count > 0 && status == "unavailable") status = "partial";
+                else if (!available && monitors.Count == 0 && status == "ok") status = "partial";
+                monitors = MergeMonitorSources(monitors, extra);
+            }
+            else diagnostics["registryEdid"] = MonitorDiagnostic("not-needed", 0, null);
+            result["monitors"] = monitors;
+            result["monitorCollectionStatus"] = status;
+            result["monitorCollectionDiagnostics"] = diagnostics;
             return result;
         }
 
-        private static bool TryQueryMonitors(string query, out ArrayList rows)
+        private static bool TryQueryMonitors(string query, out ArrayList rows, out string reason)
         {
-            rows = new ArrayList();
+            rows = new ArrayList(); reason = null;
             try
             {
                 ConnectionOptions connection = new ConnectionOptions();
@@ -49,7 +99,7 @@ namespace WindowsInventoryLite
                     {
                         using (item)
                         {
-                            if (rows.Count >= MonitorLimit || elapsed.Elapsed.TotalSeconds >= 5) return false;
+                            if (rows.Count >= MonitorLimit || elapsed.Elapsed.TotalSeconds >= 5) { reason = "EnumerationSafetyLimit"; return false; }
                             Dictionary<string, object> row = new Dictionary<string, object>();
                             foreach (PropertyData property in item.Properties) row[property.Name] = property.Value;
                             rows.Add(row);
@@ -58,12 +108,12 @@ namespace WindowsInventoryLite
                 }
                 return true;
             }
-            catch (ManagementException) { return false; }
-            catch (UnauthorizedAccessException) { return false; }
-            catch (System.Runtime.InteropServices.COMException) { return false; }
-            catch (System.Security.SecurityException) { return false; }
-            catch (TimeoutException) { return false; }
-            catch (InvalidOperationException) { return false; }
+            catch (ManagementException ex) { reason = ex.ErrorCode.ToString(); return false; }
+            catch (UnauthorizedAccessException) { reason = "AccessDenied"; return false; }
+            catch (System.Runtime.InteropServices.COMException ex) { reason = "COM error " + ex.ErrorCode.ToString("X8"); return false; }
+            catch (System.Security.SecurityException) { reason = "AccessDenied"; return false; }
+            catch (TimeoutException) { reason = "Timeout"; return false; }
+            catch (InvalidOperationException) { reason = "InvalidOperation"; return false; }
         }
 
         internal static string DecodeMonitorText(object value)

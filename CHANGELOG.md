@@ -6,6 +6,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 **Versioning:** server and Windows client versions advance independently. Earlier entries retain their historical component versions.
 
+## [2.2.0] - 2026-12-15
+
+Server/dashboard 2.2.0; Windows client 0.22.0.
+
+- Add a Hardware monitor summary grouped by manufacturer, model and approximate diagonal, with separate monitor/computer counts, expandable per-computer quantities, sorting, search, pagination and CSV export.
+- Distinguish successful empty scans, unavailable providers, legacy reports and last-known observations in the Hardware coverage summary.
+- Add present-device SetupAPI/registry EDID fallback when WMI is unavailable, empty or incomplete; validate EDID headers/checksums and correlate device instances to avoid duplicates.
+- Include per-source collection diagnostics in reports and monitor-only pilots. Pilots inspect both WMI and registry sources; ordinary collection uses fallback only when needed.
+- Preserve disconnected-device exclusion, unknown dimensions, client framework targets and existing self-update compatibility.
+
 ## [2.1.0] - 2026-12-15
 
 Server/dashboard 2.1.0; Windows client 0.21.0.

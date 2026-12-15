@@ -15,7 +15,8 @@ namespace WindowsInventoryLite
             foreach (string json in new string[] {
                 "{\"monitors\":{}}", "{\"monitors\":[null]}", "{\"monitors\":[{\"model\":[]}]}",
                 "{\"monitors\":[{\"diagonalInches\":\"24\"}]}", "{\"monitors\":[{\"diagonalInches\":-1}]}",
-                "{\"monitors\":[{\"active\":\"true\"}]}", "{\"monitorCollectionStatus\":\"other\"}" })
+                "{\"monitors\":[{\"active\":\"true\"}]}", "{\"monitorCollectionStatus\":\"other\"}",
+                "{\"monitors\":[{\"present\":\"true\"}]}", "{\"monitorCollectionDiagnostics\":[]}" })
             {
                 if (ValidateInventoryShape(CreateJsonSerializer().Deserialize<Dictionary<string, object>>(json), out error)) return "Malformed monitor report was accepted: " + json;
             }
