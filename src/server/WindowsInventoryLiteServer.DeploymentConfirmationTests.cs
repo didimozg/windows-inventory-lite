@@ -45,7 +45,7 @@ namespace WindowsInventoryLite
                 if (File.ReadAllText(path) != original) return "Deployment completion rewrote an already received report.";
                 return null;
             }
-            finally { Directory.Delete(directory, true); }
+            finally { RemoveTestFixtureDirectory(directory); }
         }
 
         private static string TestOldReportsCannotConfirmDeployment()
@@ -73,7 +73,7 @@ namespace WindowsInventoryLite
                 if (String.IsNullOrEmpty(GetStringValue(ReadReportSnapshot(path), "lastInstalledAtUtc"))) return "An old-version report during deployment confirmed the new version.";
                 return null;
             }
-            finally { Directory.Delete(directory, true); }
+            finally { RemoveTestFixtureDirectory(directory); }
         }
 
         private static string TestLateReportClearsDeploymentMarker()
@@ -92,7 +92,33 @@ namespace WindowsInventoryLite
                 if (report.ContainsKey("lastInstalledAtUtc") || GetStringValue(report, "clientVersion") != "0.22.0") return "A real report did not clear the pending deployment marker.";
                 return null;
             }
-            finally { Directory.Delete(directory, true); }
+            finally { RemoveTestFixtureDirectory(directory); }
+        }
+
+        private static string TestNoOpAndOldReportDeploymentState()
+        {
+            string directory = Path.Combine(Path.GetTempPath(), "wil-noop-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(directory);
+            try
+            {
+                InventoryServer server = DeploymentFixtureServer(directory);
+                string path = Path.Combine(directory, "DEPLOY-TEST.json");
+                ReceiveDeploymentFixture(server, "2.4.0");
+                server.PatchClientReportVersionAfterInstall("DEPLOY-TEST", "2.4.0", "2.4.0", DateTime.UtcNow, "already-current");
+                Dictionary<string, object> report = ReadReportSnapshot(path);
+                // Server receipt and deployment start can share a clock tick. A genuine
+                // current report may be kept unchanged instead of adding no-op metadata.
+                if (report.ContainsKey("lastInstalledAtUtc") || GetStringValue(report, "clientVersion") != "2.4.0") return "No-op push created pending state or changed the reported version.";
+                server.PatchClientReportVersionAfterInstall("DEPLOY-TEST", "2.5.0", "2.5.0", DateTime.UtcNow, "updated");
+                ReceiveDeploymentFixture(server, "2.4.0");
+                report = ReadReportSnapshot(path);
+                if (!report.ContainsKey("lastInstalledAtUtc") || GetStringValue(report, "clientVersion") != "2.4.0" || GetStringValue(report, "expectedClientVersion") != "2.5.0") return "Old HTTP inventory erased deployment state or faked the reported version.";
+                ReceiveDeploymentFixture(server, "2.5.0");
+                report = ReadReportSnapshot(path);
+                if (report.ContainsKey("lastInstalledAtUtc") || GetStringValue(report, "deploymentState") != "report-confirmed") return "Matching HTTP report was not confirmed.";
+                return null;
+            }
+            finally { RemoveTestFixtureDirectory(directory); }
         }
     }
 }

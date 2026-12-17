@@ -1,6 +1,6 @@
 # Parameters and configuration reference
 
-Windows inventory branch: server 2.2.1 and Windows client 0.22.0. Build/install scripts target Windows PowerShell 5.1. Run service and firewall changes from an elevated shell.
+Windows inventory branch: server and Windows client 2.5.4. Build/install scripts target Windows PowerShell 5.1. Run service and firewall changes from an elevated shell.
 
 ## Deploy-ClientGpo.ps1
 

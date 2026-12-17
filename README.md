@@ -4,7 +4,7 @@
 [![CI](https://img.shields.io/github/actions/workflow/status/didimozg/windows-inventory-lite/ci.yml?branch=feature/windows-inventory-only&label=CI)](https://github.com/didimozg/windows-inventory-lite/actions/workflows/ci.yml)
 [![License](https://img.shields.io/github/license/didimozg/windows-inventory-lite)](./LICENSE)
 
-Windows inventory server **2.2.1** and Windows client **0.22.0**. This branch provides Windows inventory and agent management. Server and client versions advance independently.
+Windows Inventory Lite **2.5.4** provides Windows inventory and agent management. Server, dashboard and Windows clients use one project version.
 
 ## Scope
 
@@ -22,12 +22,18 @@ flowchart LR
     Server -->|Agent package and self-update| Agent
 ```
 
+## Equipment register
+
+**Assets** provides manual equipment cards, inventory numbers, workplaces/rooms, responsible people and assignment/return history. Cards survive report deletion and failed scans. Start with a workplace, add equipment manually or from a reported computer/monitor, then assign it. See [equipment register](docs/equipment-register.md) for API, limits and backup behavior. Existing 2.4.0 agents can stay deployed.
+
 ## Requirements
 
 - Server: Windows and .NET Framework 4.8.
 - Windows client: separate .NET Framework 3.5 and 4.0 builds.
 - Installation and build host: Windows PowerShell 5.1, an elevated shell for service and firewall changes, and the built-in C# compiler.
 - WinRM or a GPO computer startup script for fleet deployment. The dashboard needs no IIS, database or frontend build system.
+
+Node.js 24 and npm are needed only for development/browser regression tests; installed services do not require Node.js.
 
 ## Quick start
 
@@ -66,9 +72,13 @@ Exit code 0 means monitor collection succeeded; 2 means partial or unavailable d
 
 Configuration uses installer parameters, client CLI arguments and `server-config.json`. `.env.example` documents the optional client token environment variables; the application does not load dotenv files.
 
-This branch intentionally removes the retired APIs and background tasks. Existing data directories are not deleted by an upgrade. Old configuration fields are ignored; the server installer omits retired feature settings when saving configuration. Upgrade Windows agents to 0.22.0. The inventory acknowledgement retains the legacy `config.update.version` field together with target-specific version fields so existing Windows agents can still discover their own update.
+This branch intentionally removes the retired APIs and background tasks. Existing data directories are not deleted by an upgrade. Old configuration fields are ignored; the server installer omits retired feature settings when saving configuration. Current builds are 2.5.4; existing 2.4.0 agents remain compatible with the equipment register. The inventory acknowledgement retains the legacy `config.update.version` field together with target-specific version fields so existing Windows agents can still discover their own update.
 
 See [API reference](./docs/api-reference.md), [parameter reference](./docs/parameters-reference.md), [security notes](./docs/threat-model.md), [self-update signing](./docs/self-update-signing.md), [memory behavior](./docs/server-memory.md) and [version history](./CHANGELOG.md). Changelog entries before 2.0.0 describe the full-featured releases on the main line.
+
+Inventory delivery retries temporary HTTP/network failures three times using the saved snapshot. Token-only redeployment restarts the service. See [client delivery behavior](docs/client-delivery.md) for delays, permanent failures and shutdown limits.
+
+See [reliability operations](docs/reliability-operations.md) for deployment confirmation, Global credentials, memory measurements, offline backup/restore, monitor aliases and reproducible browser checks.
 
 ## Verification
 

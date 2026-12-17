@@ -63,6 +63,38 @@
   --icon-chip-fg: var(--accent);
 }
 
+/* Equipment forms own their gaps so showing a new adjacent panel never
+   depends on first/last-child spacing rules used by other settings views. */
+.register-toolbar, .register-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+}
+.register-toolbar { margin-bottom: 16px; }
+.register-toolbar h2, .register-toolbar h3 { margin: 0; }
+.register-toolbar label { flex: 1 1 180px; min-width: 0; }
+.register-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 16px; }
+.register-grid label, .register-toolbar label { display: flex; flex-direction: column; gap: 8px; }
+.register-grid label, .register-toolbar label { color: var(--muted); font-size: var(--font-size-sm); }
+#assetsView > p { margin: 0 0 16px; }
+.register-toolbar input[type="search"] { width: 100%; min-width: 0; }
+.register-grid input, .register-grid select, .register-grid textarea, .register-toolbar input, .register-toolbar select { width: 100%; min-width: 0; box-sizing: border-box; }
+.register-editor { margin: 16px 0; padding: 16px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
+.register-editor > h3 { margin: 0 0 16px; }
+.register-actions, .register-wide, .register-observation { grid-column: 1 / -1; }
+.register-observation { border-top: 1px solid var(--line); padding-top: 16px; overflow-wrap: anywhere; }
+.register-observation h4 { margin: 0 0 8px; }
+.register-message { margin: 16px 0; padding: 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--hover-bg); overflow-wrap: anywhere; }
+.register-message[data-error="true"] { color: var(--danger); border-color: var(--danger-border); }
+.register-check { flex-direction: row !important; align-items: center; }
+.register-check input { width: auto; }
+.register-table-wrap table { min-width: 760px; }
+.register-row-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+#assetHistoryContent article { padding: 12px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+#assetObservationDetails { margin-bottom: 16px; overflow-wrap: anywhere; }
+#assetsView button:disabled { opacity: .45; cursor: not-allowed; }
+
 /* Dark theme: follows the OS preference by default, or an explicit choice
    saved by the theme toggle (see index.html's inline head script and
    app.js's toggleTheme, which set/read [data-theme] on <html> to avoid a
@@ -1246,6 +1278,14 @@ input[type="number"] {
   min-width: 1160px;
 }
 
+.install-results-table td {
+  overflow-wrap: anywhere;
+}
+
+.install-results-table .install-results-table {
+  min-width: 0;
+}
+
 .install-results-table th {
   position: sticky;
   top: 0;
@@ -1561,6 +1601,11 @@ tr.usb-row td {
 th.sortable {
   cursor: pointer;
   user-select: none;
+}
+
+th.sortable:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -3px;
 }
 
 th.sortable:hover {

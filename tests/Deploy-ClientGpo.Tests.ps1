@@ -7,6 +7,49 @@ Describe 'Windows Inventory Lite Deploy-ClientGpo client-data layout' {
         . $script:ScriptPath -ServerUrl 'https://example.local/api/v1/inventory'
     }
 
+    It 'restarts a running service after token changes and waits before starting' {
+        $script:ServiceTransitions = New-Object 'System.Collections.Generic.List[string]'
+        $fakeService = [pscustomobject]@{ Status = 'Running' }
+        $fakeService | Add-Member ScriptMethod WaitForStatus {
+            param($status, $timeout)
+            $script:ServiceTransitions.Add('wait-' + $status)
+            $this.Status = [string]$status
+        }
+        Mock Get-Service { $fakeService }
+        Mock Write-DeployLog {}
+        Mock Invoke-ServiceControl { $script:ServiceTransitions.Add($Arguments[0]) }
+        Start-ExistingClientService -ServiceName 'FakeClient' -TokensChanged $true
+        ($script:ServiceTransitions -join ',') | Should -Be 'stop,wait-Stopped,start,wait-Running'
+    }
+
+    It 'does not restart an unchanged running service' {
+        Mock Get-Service { [pscustomobject]@{ Status = 'Running' } }
+        Mock Invoke-ServiceControl {}
+        Start-ExistingClientService -ServiceName 'FakeClient' -TokensChanged $false
+        Should -Invoke Invoke-ServiceControl -Times 0 -Exactly
+    }
+
+    It 'does not start the service if stopping after token rotation fails' {
+        $fakeService = [pscustomobject]@{ Status = 'Running' }
+        $fakeService | Add-Member ScriptMethod WaitForStatus { param($status, $timeout) throw 'Stop timed out' }
+        Mock Get-Service { $fakeService }
+        Mock Invoke-ServiceControl {}
+        { Start-ExistingClientService -ServiceName 'FakeClient' -TokensChanged $true } | Should -Throw '*Stop timed out*'
+        Should -Invoke Invoke-ServiceControl -Times 0 -Exactly -ParameterFilter { $Arguments[0] -eq 'start' }
+    }
+
+    It 'starts a stopped service without stopping it again' {
+        $fakeService = [pscustomobject]@{ Status = 'Stopped' }
+        $fakeService | Add-Member ScriptMethod WaitForStatus { param($status, $timeout) $this.Status = [string]$status }
+        Mock Get-Service { $fakeService }
+        Mock Write-DeployLog {}
+        Mock Invoke-ServiceControl {}
+        Start-ExistingClientService -ServiceName 'FakeClient' -TokensChanged $true
+        $fakeService.Status | Should -Be 'Running'
+        Should -Invoke Invoke-ServiceControl -Times 1 -Exactly -ParameterFilter { $Arguments[0] -eq 'start' }
+        Should -Invoke Invoke-ServiceControl -Times 0 -Exactly -ParameterFilter { $Arguments[0] -eq 'stop' }
+    }
+
     It 'rejects a shell-unsafe InstallPath' {
         { . $script:ScriptPath -ServerUrl 'https://example.local/api/v1/inventory' -InstallPath 'C:\wil&calc.exe' } | Should -Throw '*InstallPath*'
     }

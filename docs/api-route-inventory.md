@@ -1,6 +1,6 @@
 # HTTP route inventory
 
-Server 2.2.1, Windows inventory branch. Prefix entries include parameterized handlers.
+Server 2.5.4, Windows inventory branch. Prefix entries include parameterized handlers.
 
 | Method | Route or parameterized prefix |
 |---|---|
@@ -54,3 +54,14 @@ Server 2.2.1, Windows inventory branch. Prefix entries include parameterized han
 | POST | `/api/v1/license-key-sources` |
 | PUT | `/api/v1/license-key-sources/` |
 | DELETE | `/api/v1/license-key-sources/` |
+
+## Equipment register routes
+
+| Method | Route |
+|---|---|
+| GET, POST | `/api/v1/assets` |
+| GET, PUT | `/api/v1/assets/{id}` |
+| GET, POST | `/api/v1/workplaces` |
+| GET, PUT | `/api/v1/workplaces/{id}` |
+| POST | `/api/v1/asset-transfers` |
+| GET | `/asset-register.js` |

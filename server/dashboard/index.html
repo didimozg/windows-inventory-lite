@@ -51,6 +51,7 @@
 <button class="topnav-dropdown-item" id="systemLogsTab" role="menuitem" type="button">System Logs</button>
 </div>
 </div>
+<button class="topnav-item" id="assetsTab" type="button">Assets</button>
 <button class="topnav-item" id="settingsTab" type="button">Settings</button>
 <div class="topnav-spacer"></div>
 <span class="nav-status-text hidden" id="generatedAt">Waiting for inventory data.</span>
@@ -208,8 +209,8 @@
 <table>
 <thead>
 <tr>
-<th>Computer name</th>
-<th>Enrolled (UTC)</th>
+<th class="sortable" tabindex="0" aria-sort="none" data-sort-table="clientTokens" data-sort-key="computerName">Computer name</th>
+<th class="sortable" tabindex="0" aria-sort="none" data-sort-table="clientTokens" data-sort-key="issuedAtUtc">Enrolled (UTC)</th>
 <th>Revoke</th>
 </tr>
 </thead>
@@ -458,11 +459,11 @@
 <table>
 <thead>
 <tr>
-<th>Uploaded</th>
-<th>Subject</th>
-<th>Expires</th>
-<th>Thumbprint</th>
-<th>Risks</th>
+<th class="sortable" tabindex="0" aria-sort="none" data-sort-table="certificateHistory" data-sort-key="uploadedAt">Uploaded</th>
+<th class="sortable" tabindex="0" aria-sort="none" data-sort-table="certificateHistory" data-sort-key="subject">Subject</th>
+<th class="sortable" tabindex="0" aria-sort="none" data-sort-table="certificateHistory" data-sort-key="notAfter">Expires</th>
+<th class="sortable" tabindex="0" aria-sort="none" data-sort-table="certificateHistory" data-sort-key="thumbprint">Thumbprint</th>
+<th class="sortable" tabindex="0" aria-sort="none" data-sort-table="certificateHistory" data-sort-key="risks">Risks</th>
 <th>Delete</th>
 </tr>
 </thead>
@@ -521,12 +522,12 @@
 <table>
 <thead>
 <tr>
-<th class="sortable" data-sort-key="name" data-sort-table="licenses">Name</th>
-<th class="sortable" data-sort-key="version" data-sort-table="licenses">Version</th>
-<th class="sortable" data-sort-key="license" data-sort-table="licenses">License</th>
-<th class="sortable" data-sort-key="comment" data-sort-table="licenses">Comment</th>
-<th>Computers</th>
-<th>Detected</th>
+<th tabindex="0" aria-sort="none" class="sortable" data-sort-key="name" data-sort-table="licenses">Name</th>
+<th tabindex="0" aria-sort="none" class="sortable" data-sort-key="version" data-sort-table="licenses">Version</th>
+<th tabindex="0" aria-sort="none" class="sortable" data-sort-key="license" data-sort-table="licenses">License</th>
+<th tabindex="0" aria-sort="none" class="sortable" data-sort-key="comment" data-sort-table="licenses">Comment</th>
+<th tabindex="0" aria-sort="none" class="sortable" data-sort-key="computers" data-sort-table="licenses">Computers</th>
+<th tabindex="0" aria-sort="none" class="sortable" data-sort-key="detected" data-sort-table="licenses">Detected</th>
 <th>Edit</th>
 <th>Delete</th>
 </tr>
@@ -571,10 +572,10 @@
 <table>
 <thead>
 <tr>
-<th class="sortable" data-sort-key="product" data-sort-table="licenseKeySources">Product</th>
-<th class="sortable" data-sort-key="registryHive" data-sort-table="licenseKeySources">Hive</th>
-<th class="sortable" data-sort-key="registryPath" data-sort-table="licenseKeySources">Registry path</th>
-<th class="sortable" data-sort-key="valueName" data-sort-table="licenseKeySources">Value name</th>
+<th tabindex="0" aria-sort="none" class="sortable" data-sort-key="product" data-sort-table="licenseKeySources">Product</th>
+<th tabindex="0" aria-sort="none" class="sortable" data-sort-key="registryHive" data-sort-table="licenseKeySources">Hive</th>
+<th tabindex="0" aria-sort="none" class="sortable" data-sort-key="registryPath" data-sort-table="licenseKeySources">Registry path</th>
+<th tabindex="0" aria-sort="none" class="sortable" data-sort-key="valueName" data-sort-table="licenseKeySources">Value name</th>
 <th>Edit</th>
 <th>Delete</th>
 </tr>
@@ -589,9 +590,9 @@
 <table>
 <thead>
 <tr>
-<th class="sortable" data-sort-key="product" data-sort-table="licensesKeys">Product</th>
+<th tabindex="0" aria-sort="none" class="sortable" data-sort-key="product" data-sort-table="licensesKeys">Product</th>
 <th>Key</th>
-<th class="sortable" data-sort-key="computer" data-sort-table="licensesKeys">Clients</th>
+<th tabindex="0" aria-sort="none" class="sortable" data-sort-key="computer" data-sort-table="licensesKeys">Clients</th>
 <th>Catalog</th>
 </tr>
 </thead>
@@ -613,12 +614,12 @@
 <table>
 <thead>
 <tr>
-<th class="sortable" data-sort-key="timestampUtc" data-sort-table="ingestionRejections">Time</th>
-<th class="sortable" data-sort-key="sourceIp" data-sort-table="ingestionRejections">Source IP</th>
-<th>Hostname</th>
-<th class="sortable" data-sort-key="endpoint" data-sort-table="ingestionRejections">Endpoint</th>
-<th class="sortable" data-sort-key="reason" data-sort-table="ingestionRejections">Reason</th>
-<th>Matched client</th>
+<th tabindex="0" aria-sort="none" class="sortable" data-sort-key="timestampUtc" data-sort-table="ingestionRejections">Time</th>
+<th tabindex="0" aria-sort="none" class="sortable" data-sort-key="sourceIp" data-sort-table="ingestionRejections">Source IP</th>
+<th tabindex="0" aria-sort="none" class="sortable" data-sort-key="hostname" data-sort-table="ingestionRejections">Hostname</th>
+<th tabindex="0" aria-sort="none" class="sortable" data-sort-key="endpoint" data-sort-table="ingestionRejections">Endpoint</th>
+<th tabindex="0" aria-sort="none" class="sortable" data-sort-key="reason" data-sort-table="ingestionRejections">Reason</th>
+<th tabindex="0" aria-sort="none" class="sortable" data-sort-key="matchedClient" data-sort-table="ingestionRejections">Matched client</th>
 </tr>
 </thead>
 <tbody id="ingestionRejectionsBody"></tbody>
@@ -710,7 +711,7 @@
 <div class="updates-top-row">
 <div class="settings-block">
 <h3 class="settings-block-title">Windows schedule</h3>
-<p class="cert-hint hidden" id="updatesScheduleCredentialWarning">No saved WinRM account above - scheduled pushes will use the server's own service identity.</p>
+<p class="cert-hint hidden" id="updatesScheduleCredentialWarning">Loading scheduled push credential source...</p>
 <div class="pkg-grid client-update-schedule-panel">
 <label class="pkg-token-field">
                   Schedule
@@ -740,11 +741,11 @@
 <table>
 <thead>
 <tr>
-<th data-sort-key="computerName" data-sort-table="updates">Computer</th>
-<th data-sort-key="domain" data-sort-table="updates">Domain</th>
-<th data-sort-key="clientVersion" data-sort-table="updates">Current version</th>
+<th tabindex="0" aria-sort="none" class="sortable" data-sort-key="computerName" data-sort-table="updates">Computer</th>
+<th tabindex="0" aria-sort="none" class="sortable" data-sort-key="domain" data-sort-table="updates">Domain</th>
+<th tabindex="0" aria-sort="none" class="sortable" data-sort-key="clientVersion" data-sort-table="updates">Current version</th>
 <th>Available version</th>
-<th data-sort-key="collectedAt" data-sort-table="updates">Last collected</th>
+<th tabindex="0" aria-sort="none" class="sortable" data-sort-key="collectedAt" data-sort-table="updates">Last collected</th>
 <th><input id="updatesSelectAll" title="Select all" type="checkbox"/></th>
 </tr>
 </thead>
@@ -811,15 +812,15 @@
 <table>
 <thead>
 <tr>
-<th class="sortable" data-sort-key="name" data-sort-table="clients">Computer</th>
+<th tabindex="0" aria-sort="none" class="sortable" data-sort-key="name" data-sort-table="clients">Computer</th>
 <th>Status</th>
-<th class="sortable" data-sort-key="clientVersion" data-sort-table="clients">Client</th>
-<th class="sortable" data-sort-key="os" data-sort-table="clients">OS</th>
-<th class="sortable" data-sort-key="office" data-sort-table="clients">Office</th>
-<th class="sortable" data-sort-key="activation" data-sort-table="clients">Activation</th>
-<th class="sortable" data-sort-key="items" data-sort-table="clients">Software</th>
+<th tabindex="0" aria-sort="none" class="sortable" data-sort-key="clientVersion" data-sort-table="clients">Client</th>
+<th tabindex="0" aria-sort="none" class="sortable" data-sort-key="os" data-sort-table="clients">OS</th>
+<th tabindex="0" aria-sort="none" class="sortable" data-sort-key="office" data-sort-table="clients">Office</th>
+<th tabindex="0" aria-sort="none" class="sortable" data-sort-key="activation" data-sort-table="clients">Activation</th>
+<th tabindex="0" aria-sort="none" class="sortable" data-sort-key="items" data-sort-table="clients">Software</th>
 <th id="descriptionColumnHeader">AD Description</th>
-<th class="sortable" data-sort-key="collectedAt" data-sort-table="clients">Collected</th>
+<th tabindex="0" aria-sort="none" class="sortable" data-sort-key="collectedAt" data-sort-table="clients">Collected</th>
 <th>Actions</th>
 </tr>
 </thead>
@@ -837,10 +838,10 @@
 <table>
 <thead>
 <tr>
-<th class="sortable" data-sort-key="name" data-sort-table="software">Software</th>
-<th class="sortable" data-sort-key="version" data-sort-table="software">Version</th>
-<th class="sortable" data-sort-key="publisher" data-sort-table="software">Publisher</th>
-<th class="sortable" data-sort-key="count" data-sort-table="software">Installations</th>
+<th tabindex="0" aria-sort="none" class="sortable" data-sort-key="name" data-sort-table="software">Software</th>
+<th tabindex="0" aria-sort="none" class="sortable" data-sort-key="version" data-sort-table="software">Version</th>
+<th tabindex="0" aria-sort="none" class="sortable" data-sort-key="publisher" data-sort-table="software">Publisher</th>
+<th tabindex="0" aria-sort="none" class="sortable" data-sort-key="count" data-sort-table="software">Installations</th>
 <th>License</th>
 </tr>
 </thead>
@@ -859,8 +860,8 @@
 <table>
 <thead>
 <tr>
-<th class="sortable" data-sort-key="name" data-sort-table="hwCpu">Model</th>
-<th class="sortable" data-sort-key="count" data-sort-table="hwCpu">Machines</th>
+<th class="sortable" tabindex="0" aria-sort="none" data-sort-key="name" data-sort-table="hwCpu">Model</th>
+<th class="sortable" tabindex="0" aria-sort="none" data-sort-key="count" data-sort-table="hwCpu">Machines</th>
 </tr>
 </thead>
 <tbody id="hwCpuBody"></tbody>
@@ -877,10 +878,10 @@
 <table>
 <thead>
 <tr>
-<th class="sortable" data-sort-key="model" data-sort-table="hwDisk">Model</th>
-<th class="sortable" data-sort-key="type" data-sort-table="hwDisk">Type</th>
-<th class="sortable" data-sort-key="sizeGb" data-sort-table="hwDisk">Size</th>
-<th class="sortable" data-sort-key="count" data-sort-table="hwDisk">Machines</th>
+<th class="sortable" tabindex="0" aria-sort="none" data-sort-key="model" data-sort-table="hwDisk">Model</th>
+<th class="sortable" tabindex="0" aria-sort="none" data-sort-key="type" data-sort-table="hwDisk">Type</th>
+<th class="sortable" tabindex="0" aria-sort="none" data-sort-key="sizeGb" data-sort-table="hwDisk">Size</th>
+<th class="sortable" tabindex="0" aria-sort="none" data-sort-key="count" data-sort-table="hwDisk">Machines</th>
 </tr>
 </thead>
 <tbody id="hwDiskBody"></tbody>
@@ -897,8 +898,8 @@
 <table>
 <thead>
 <tr>
-<th class="sortable" data-sort-key="totalMb" data-sort-table="hwRam">Total</th>
-<th class="sortable" data-sort-key="count" data-sort-table="hwRam">Machines</th>
+<th class="sortable" tabindex="0" aria-sort="none" data-sort-key="totalMb" data-sort-table="hwRam">Total</th>
+<th class="sortable" tabindex="0" aria-sort="none" data-sort-key="count" data-sort-table="hwRam">Machines</th>
 </tr>
 </thead>
 <tbody id="hwRamBody"></tbody>
@@ -915,17 +916,54 @@
 <div class="table-wrap">
 <table>
 <thead><tr>
-<th class="sortable" data-sort-key="manufacturer" data-sort-table="hwMonitor">Manufacturer</th>
-<th class="sortable" data-sort-key="model" data-sort-table="hwMonitor">Model</th>
-<th class="sortable" data-sort-key="diagonalInches" data-sort-table="hwMonitor">Approx. diagonal</th>
-<th class="sortable" data-sort-key="count" data-sort-table="hwMonitor">Monitors</th>
-<th class="sortable" data-sort-key="computers" data-sort-table="hwMonitor">Computers</th>
+<th class="sortable" tabindex="0" aria-sort="none" data-sort-key="manufacturer" data-sort-table="hwMonitor">Manufacturer</th>
+<th class="sortable" tabindex="0" aria-sort="none" data-sort-key="model" data-sort-table="hwMonitor">Model</th>
+<th class="sortable" tabindex="0" aria-sort="none" data-sort-key="diagonalInches" data-sort-table="hwMonitor">Approx. diagonal</th>
+<th class="sortable" tabindex="0" aria-sort="none" data-sort-key="count" data-sort-table="hwMonitor">Monitors</th>
+<th class="sortable" tabindex="0" aria-sort="none" data-sort-key="computers" data-sort-table="hwMonitor">Machines</th>
 </tr></thead>
 <tbody id="hwMonitorBody"></tbody>
 </table>
 </div>
 <div class="pager" id="hwMonitorPager"></div>
 </div>
+</section>
+<section aria-label="Equipment register" class="install-panel card-glow hidden" id="assetsView">
+<div class="register-toolbar"><h2>Equipment register</h2><button class="export-button" type="button" id="registerEquipmentTab">Equipment</button><button class="export-button" type="button" id="registerWorkplacesTab">Workplaces</button><button class="export-button" type="button" id="registerReload">Reload</button><small id="registerRevision">Not loaded</small></div>
+<p>Manual cards and assignments are independent of agent reports. Missing observations do not remove equipment.</p>
+<div class="register-toolbar">
+<label>Search<input id="registerSearch" type="search" placeholder="Inventory number, computer, room or person"/></label>
+<label>Equipment type<select id="registerTypeFilter"><option value="">All types</option><option value="desktop">Desktop</option><option value="laptop">Laptop</option><option value="monitor">Monitor</option><option value="printer">Printer</option><option value="dock">Dock</option><option value="peripheral">Peripheral</option><option value="other">Other</option></select></label><label>State<select id="registerStateFilter"><option value="">All states</option><option value="active">Active</option><option value="draft">Draft</option><option value="spare">Spare</option><option value="repair">Repair</option><option value="lost">Lost</option><option value="retired">Retired</option></select></label>
+<button type="button" class="primary-button" id="registerAdd">Add equipment</button><button class="export-button" type="button" id="registerExport">Export CSV</button>
+</div>
+<div class="register-message hidden" id="assetRegisterMessage" role="alert" aria-live="polite"></div>
+<div class="register-toolbar hidden" id="registerWorkplaceScope"><span id="registerWorkplaceScopeText"></span><button type="button" class="export-button" id="registerClearWorkplaceScope">Show all equipment</button></div>
+<div class="register-editor hidden" id="assetEditor"><h3 id="assetEditorTitle">Equipment card</h3><form id="assetCardForm" class="register-grid">
+<label>Equipment name<input id="assetName" type="text" maxlength="160" required/></label><label>Inventory number<input id="assetInventoryNumber" type="text" maxlength="80" required/></label><label>Type<select id="assetType"><option value="desktop">Desktop</option><option value="laptop">Laptop</option><option value="monitor">Monitor</option><option value="printer">Printer</option><option value="dock">Dock</option><option value="peripheral">Peripheral</option><option value="other">Other</option></select></label><label>State<select id="assetState"><option value="active">Active</option><option value="draft">Draft</option><option value="spare">Spare</option><option value="repair">Repair</option><option value="lost">Lost</option><option value="retired">Retired</option></select></label><label>Manufacturer<input id="assetManufacturer" type="text" maxlength="160"/></label><label>Model<input id="assetModel" type="text" maxlength="160"/></label><label>Manufacturer serial number<input id="assetSerialNumber" type="text" maxlength="160"/></label>
+<label>Notes<textarea id="assetNotes" maxlength="2000" rows="3"></textarea></label>
+<div class="register-observation" id="assetObservationFields"><h4>Optional starting values from an agent</h4><p>Reported facts are kept separately and never overwrite manual card fields.</p><div class="register-grid">
+<label>Reported computer<select id="assetSourceComputer"><option value="">Manual equipment</option></select></label>
+<label>Reported device<select id="assetSourceMonitor"><option value="">System unit</option></select></label>
+</div><p id="assetObservationPreview"></p><button class="export-button" type="button" id="assetUseObservation">Use reported values</button></div>
+<div class="register-actions"><button type="submit" class="primary-button" id="assetSave">Save card</button><button class="export-button" type="button" data-register-cancel>Cancel</button></div>
+</form></div>
+<div class="register-editor hidden" id="workplaceEditor"><h3 id="workplaceEditorTitle">Workplace</h3><form id="workplaceCardForm" class="register-grid">
+<label>Workplace name<input id="workplaceName" type="text" maxlength="160" required/></label><label>Site<input id="workplaceSite" type="text" maxlength="160"/></label><label>Building<input id="workplaceBuilding" type="text" maxlength="160"/></label><label>Room<input id="workplaceRoom" type="text" maxlength="160"/></label><label>Default responsible person<input id="workplaceResponsible" type="text" maxlength="160"/></label>
+<label>Notes<textarea id="workplaceNotes" maxlength="2000" rows="3"></textarea></label>
+<label class="register-check"><input type="checkbox" id="workplaceArchived"/>Archived</label>
+<div class="register-actions"><button type="submit" class="primary-button" id="workplaceSave">Save workplace</button><button class="export-button" type="button" data-register-cancel>Cancel</button></div>
+</form></div>
+<div class="register-editor hidden" id="assetTransferEditor"><h3 id="assetTransferTitle">Assign or transfer equipment</h3><form id="assetTransferForm" class="register-grid">
+<label>Workplace<select id="transferWorkplace"><option value="">No workplace</option></select></label>
+<label>Responsible person<input type="text" id="transferResponsible" maxlength="160" list="registerResponsibleNames"/></label>
+<label class="register-wide">Reason<textarea id="transferReason" maxlength="500" rows="2" required></textarea></label>
+<p class="register-wide">Leave both workplace and person blank to return the equipment to storage. Previous assignments remain in history.</p>
+<div class="register-actions"><button type="submit" class="primary-button" id="assetTransferSave">Save assignment</button><button class="export-button" type="button" data-register-cancel>Cancel</button></div>
+</form></div>
+<div class="register-editor hidden" id="assetHistoryPanel"><div class="register-toolbar"><h3 id="assetHistoryTitle">Equipment history</h3><button class="export-button" type="button" id="assetHistoryExport">Export history CSV</button><button class="export-button" type="button" data-register-cancel>Close</button></div><div id="assetObservationDetails"></div><div id="assetHistoryContent"></div></div>
+<div class="table-wrap register-table-wrap"><table id="registerTable"><thead id="registerTableHead"></thead><tbody id="registerTableBody"></tbody></table></div>
+<div class="pager" id="registerPager"><button class="export-button" type="button" id="registerPrevious">Prev</button><span id="registerPageLabel"></span><button class="export-button" type="button" id="registerNext">Next</button></div>
+<datalist id="registerResponsibleNames"></datalist>
 </section>
 </main>
 </div>
@@ -937,6 +975,7 @@
 <button class="primary-button" id="logoutReloadButton" type="button">Log back in</button>
 </div>
 </div>
+<script src="asset-register.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

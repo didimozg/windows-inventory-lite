@@ -260,9 +260,25 @@ check('Clients headers map to report fields for software counts and activation',
   if (dashboard.allClientSortValue(client, 'officeActivation') !== 0) return 'Office dashboard sort did not use Office activation';
 });
 
+check('Clients sort numeric versions and keep missing or invalid collection times last', () => {
+  const records = [
+    { computerName: 'later', clientVersion: '2.10.0', collectedAt: '2026-12-15T00:00:00Z' },
+    { computerName: 'missing', clientVersion: '', collectedAt: '' },
+    { computerName: 'invalid', collectedAt: 'not-a-date' },
+    { computerName: 'earlier', clientVersion: '2.9.0', collectedAt: '2026-01-01T00:00:00Z' }
+  ];
+  for (const dir of [1, -1]) {
+    for (const key of ['clientVersion', 'collectedAt']) {
+      const sorted = dashboard.applySort(records, record => dashboard.allClientSortValue(record, key), dir);
+      if (sorted[0].computerName !== (dir === 1 ? 'earlier' : 'later')) return `${key} used lexical or invalid date ordering`;
+      if (sorted.slice(-2).some(record => !['missing', 'invalid'].includes(record.computerName))) return `${key} moved unavailable values before valid data`;
+    }
+  }
+});
+
 check('clicking a paginated Clients header immediately redraws its ascending and descending indicators', () => {
   const classes = new Set();
-  const header = { dataset: { sortTable: 'clients', sortKey: 'clientVersion' }, classList: {
+  const header = { setAttribute() {}, dataset: { sortTable: 'clients', sortKey: 'clientVersion' }, classList: {
     remove: (...names) => names.forEach(name => classes.delete(name)),
     add: name => classes.add(name)
   } };
@@ -323,7 +339,7 @@ check('Hardware monitors distinguish size variants and keep unknown sizes sortab
 check('client polling notices deployment markers, versions and receipt times even when client timestamps stay unchanged', () => {
   const client = { computerName: 'PC', collectedAt: '1990-01-01T00:00:00Z', sourceUpdatedAt: '2026-12-15T12:00:00Z', clientVersion: '0.21.0' };
   const before = dashboard.computeClientsFingerprint([client]);
-  for (const [key, value] of Object.entries({ clientVersion: '0.22.0', lastInventoryReceivedAtUtc: '2026-12-15T12:00:00.1234567Z', lastInstalledAtUtc: '2026-12-15T12:00:00Z' })) {
+  for (const [key, value] of Object.entries({ expectedClientVersion: '2.4.0', deploymentState: 'awaiting-report', deploymentOutcome: 'updated', monitorAliasRevision: 'fixture-revision', clientVersion: '0.22.0', lastInventoryReceivedAtUtc: '2026-12-15T12:00:00.1234567Z', lastInstalledAtUtc: '2026-12-15T12:00:00Z' })) {
     if (dashboard.computeClientsFingerprint([{ ...client, [key]: value }]) === before) return key + ' change did not invalidate the rendered table';
   }
   const pending = { ...client, lastInstalledAtUtc: '2026-12-15T12:00:00Z' };

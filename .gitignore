@@ -38,3 +38,8 @@ docs/project-specification.md
 docs/dashboard-data-architecture.md
 docs/plans/
 docs/specs/
+
+# Local JavaScript tooling and browser verification output.
+node_modules/
+test-results/
+playwright-report/

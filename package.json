@@ -1,0 +1,12 @@
+{
+  "name": "windows-inventory-lite",
+  "version": "2.5.4",
+  "private": true,
+  "scripts": {
+    "test": "node tests/dashboard-logic.test.js && node tests/dashboard-styles.test.js",
+    "test:browser": "node --test --test-concurrency=1 tests/browser/dashboard.browser.test.js tests/browser/assets.browser.test.js"
+  },
+  "devDependencies": {
+    "playwright": "1.64.0"
+  }
+}

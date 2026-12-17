@@ -54,6 +54,9 @@
 
       ingestionRejections: { key: 'timestampUtc', dir: -1 },
       updates: { key: 'computerName', dir: 1 },
+      installHistory: { key: 'createdAt', dir: -1 },
+      clientTokens: { key: 'computerName', dir: 1 },
+      certificateHistory: { key: 'uploadedAt', dir: -1 },
       // Most-affected-first by default - the most actionable read of "which
       // missing update should I prioritize" without the admin sorting first.
 
@@ -132,8 +135,8 @@
 
   function getInitialViewState() {
     const hash = window.location.hash.slice(1).toLowerCase();
-    if (['clients', 'hardware', 'software'].includes(hash)) return { view: hash, subview: null };
-    if (hash.startsWith('licenses')) return { view: 'licenses', subview: hash.endsWith('keys') ? 'keys' : 'catalog' };
+    if (['clients', 'hardware', 'software', 'assets'].includes(hash)) return { view: hash, subview: null };
+    if (hash.startsWith('licenses')) return { view: 'licenses', subview: hash.endsWith('sources') ? 'sources' : hash.endsWith('keys') ? 'keys' : 'catalog' };
     if (hash === 'licensekeysources') return { view: 'licenses', subview: 'sources' };
     if (hash.startsWith('agent-actions')) return { view: 'agentActions', subview: hash.endsWith('package') ? 'package' : hash.endsWith('push') ? 'push' : 'actions' };
     if (hash.startsWith('settings')) return { view: 'settings', subview: ['security', 'credentials', 'windows'].find(x => hash.endsWith(x)) || 'server' };
@@ -507,17 +510,22 @@
     return Math.max(MIN_PAGE_SIZE, Math.floor(available / rowHeight));
   }
 
+  function sortableDate(value) {
+    const timestamp = value ? Date.parse(value) : NaN;
+    return Number.isFinite(timestamp) ? timestamp : null;
+  }
+
   function clientSortValue(client, key) {
     switch (key) {
       case 'computerName': return (client.computerName || '').toLowerCase();
-      case 'clientVersion': return client.clientVersion || '';
+      case 'clientVersion': return client.clientVersion ? versionSortKey(client.clientVersion) : null;
       case 'os': return versionSortKey(client.os && client.os.version) + '\u001f' + ((client.os && client.os.caption) || '').toLowerCase();
       case 'office': return versionSortKey(client.office && client.office.version) + '\u001f' + ((client.office && client.office.name) || '').toLowerCase();
       case 'windowsActivated': return (client.activation && client.activation.windows && client.activation.windows.activated) ? 1 : 0;
       case 'officeActivated': return (client.activation && client.activation.office && client.activation.office.activated) ? 1 : 0;
       case 'wuServiceUnavailable': return client.wuServiceUnavailable ? 0 : 1;
       case 'softwareCount': return (client.software || []).length;
-      case 'collectedAt': return new Date(client.collectedAt || client.sourceUpdatedAt || 0).getTime();
+      case 'collectedAt': return sortableDate(client.collectedAt || client.sourceUpdatedAt);
       default: return '';
     }
   }
@@ -535,7 +543,7 @@
   function softwareSortValue(group, key) {
     switch (key) {
       case 'name': return (group.name || '').toLowerCase();
-      case 'version': return group.version || '';
+      case 'version': return group.version ? versionSortKey(group.version) : null;
       case 'publisher': return (group.publisher || '').toLowerCase();
       case 'count': return group.clients.length;
       default: return '';
@@ -544,6 +552,11 @@
 
   // No 'clockMhz' case: clock is no longer a group-level field (see
   // getCpuGroups) and the merged CPU table has no Clock column to sort by.
+  function hardwareQuantity(value) {
+    const number = Number(value);
+    return Number.isFinite(number) && number > 0 ? number : 0;
+  }
+
   function cpuSortValue(g, key) {
     switch (key) {
       case 'name': return (g.name || '').toLowerCase();
@@ -556,7 +569,7 @@
     switch (key) {
       case 'model': return (g.model || '').toLowerCase();
       case 'type': return (g.type || '').toLowerCase();
-      case 'sizeGb': return g.sizeGb || 0;
+      case 'sizeGb': return hardwareQuantity(g.sizeGb) || null;
       case 'count': return g.clients.length;
       default: return '';
     }
@@ -566,7 +579,7 @@
   // (see getRamGroups) and the merged RAM table has no Modules column.
   function ramSortValue(g, key) {
     switch (key) {
-      case 'totalMb': return g.totalMb || 0;
+      case 'totalMb': return hardwareQuantity(g.totalMb) || null;
       case 'count': return g.clients.length;
       default: return '';
     }
@@ -575,7 +588,9 @@
   function licenseSortValue(license, key) {
     switch (key) {
       case 'name': return (license.name || '').toLowerCase();
-      case 'version': return (license.version || '').toLowerCase();
+      case 'version': return license.version ? versionSortKey(license.version) : null;
+      case 'computers': return (license.computers || []).length;
+      case 'detected': return (license.detectedComputers || []).length;
       case 'license': return (license.license || '').toLowerCase();
       case 'comment': return (license.comment || '').toLowerCase();
       default: return '';
@@ -598,7 +613,7 @@
   function clientSoftwareSortValue(item, key) {
     switch (key) {
       case 'name': return (item.name || '').toLowerCase();
-      case 'version': return item.version || '';
+      case 'version': return item.version ? versionSortKey(item.version) : null;
       case 'publisher': return (item.publisher || '').toLowerCase();
       case 'installDate': return item.installDate || '';
       default: return '';
@@ -610,6 +625,9 @@
       const table = th.dataset.sortTable;
       const key = th.dataset.sortKey;
       const current = state.sort[table];
+      th.setAttribute('aria-sort', current && current.key === key ? current.dir === 1 ? 'ascending' : 'descending' : 'none');
+      th.setAttribute('tabindex', '0');
+      th.classList.add('sortable');
       th.classList.remove('sort-asc', 'sort-desc');
       if (current && current.key === key) {
         th.classList.add(current.dir === 1 ? 'sort-asc' : 'sort-desc');
@@ -883,8 +901,13 @@
     // only ever held Windows/WinRM job files pre-merge, so a blank mode
     // unambiguously means a legacy Windows job, not "Auto".
     const platformLabel = job => 'Windows';
-    const entries = (state.installJobs || []).map(job => ({ job, platform: platformLabel(job) }))
-      .sort((a, b) => new Date(b.job.createdAt) - new Date(a.job.createdAt));
+    const historySort = state.sort.installHistory;
+    const entries = applySort((state.installJobs || []).map(job => ({ job, platform: platformLabel(job) })), entry => {
+      const value = entry.job[historySort.key];
+      if (['targetCount', 'failedCount', 'retentionDays'].includes(historySort.key)) return Number(value) || 0;
+      if (['createdAt', 'completedAt'].includes(historySort.key)) return value && Number.isFinite(Date.parse(value)) ? Date.parse(value) : null;
+      return String(value || '').toLowerCase();
+    }, historySort.dir);
 
     const loadError = state.installJobsError;
 
@@ -907,9 +930,9 @@
       <td>${escapeHtml(job.status)}</td>
       <td>${escapeHtml(formatDateTime(job.createdAt))}</td>
       <td>${escapeHtml(formatDateTime(job.completedAt))}</td>
-      <td>${escapeHtml(job.targetCount)}</td>
-      <td>${escapeHtml(job.failedCount)}</td>
-      <td>${escapeHtml(job.retentionDays)}</td>
+      <td class="hw-num">${escapeHtml(job.targetCount)}</td>
+      <td class="hw-num">${escapeHtml(job.failedCount)}</td>
+      <td class="hw-num">${escapeHtml(job.retentionDays)}</td>
     </tr>`).join('');
 
     // Rebuilding .install-history-results from scratch (its own
@@ -926,11 +949,12 @@
       ${errorNotice}
       <div class="install-history-results">
         <table class="nested-table install-history-table">
-          <thead><tr><th>Mode</th><th>Job</th><th>Action</th><th>Status</th><th>Started</th><th>Completed</th><th>Targets</th><th>Failed</th><th>Retention</th></tr></thead>
+          <thead><tr><th>Mode</th>${[["id", "Job"], ["action", "Action"], ["status", "Status"], ["createdAt", "Started"], ["completedAt", "Completed"], ["targetCount", "Targets"], ["failedCount", "Failed"], ["retentionDays", "Retention"]].map(([key, label]) => `<th data-sort-table="installHistory" data-sort-key="${key}">${label}</th>`).join("")}</tr></thead>
           <tbody>${rows}</tbody>
         </table>
       </div>`;
 
+    renderSortHeaders();
     const newHistoryResults = byId('installHistory').querySelector('.install-history-results');
     if (newHistoryResults) newHistoryResults.scrollTop = previousHistoryScrollTop;
 
@@ -1150,8 +1174,8 @@
     switch (key) {
       case 'computerName': return (entry.computerName || entry.hostname || '').toLowerCase();
       case 'domain': return (entry.domain || '').toLowerCase();
-      case 'clientVersion': return (entry.clientVersion || '').toLowerCase();
-      case 'collectedAt': return entry.collectedAt || entry.sourceUpdatedAt || '';
+      case 'clientVersion': return entry.clientVersion ? versionSortKey(entry.clientVersion) : null;
+      case 'collectedAt': return sortableDate(entry.collectedAt || entry.sourceUpdatedAt);
       default: return '';
     }
   }
@@ -1167,6 +1191,7 @@
     byId('updatesBody').innerHTML = paged.items.map(e => `<tr><td>${escapeHtml(e.computerName)}</td><td>${escapeHtml(e.domain)}</td><td>${escapeHtml(e.clientVersion)}</td><td>${formatAvailableVersion(data)}</td><td>${formatDateTime(e.collectedAt)}</td><td><input type="checkbox" class="updates-row-checkbox" data-platform="windows" data-target="${escapeHtml(e.computerName)}"${state.selectedUpdates.has(updateRowKey('windows',e.computerName)) ? ' checked' : ''}></td></tr>`).join('') || '<tr><td colspan="6" class="empty">Every reporting client is up to date.</td></tr>';
     renderPager('updatesPager','updates',paged.page,paged.totalPages,renderMergedUpdatesTable);
     updateUpdatesSelectAllUi(); updateUpdatesSelectionState();
+    renderSortHeaders();
   }
 
   function updateRowKey(platform, target) {
@@ -1720,7 +1745,8 @@
   }
 
   function renderCertificateHistory() {
-    const rows = state.certificateHistory.map(entry => {
+    const { key, dir } = state.sort.certificateHistory;
+    const rows = applySort(state.certificateHistory, entry => ['uploadedAt', 'notAfter'].includes(key) ? sortableDate(entry[key]) : key === 'risks' ? (entry.risks || []).join(' ') : String(entry[key] || '').toLowerCase(), dir).map(entry => {
       const risks = entry.risks || [];
       // Entries logged before the delete endpoint existed have no id and
       // cannot be targeted individually.
@@ -1738,6 +1764,7 @@
     });
     byId('certHistoryBody').innerHTML = rows.join('') || '<tr><td colspan="6" class="empty">No certificates uploaded yet.</td></tr>';
 
+    renderSortHeaders();
     document.querySelectorAll('[data-delete-cert-history]').forEach(button => {
       button.addEventListener('click', () => removeCertificateHistoryEntry(button.dataset.deleteCertHistory));
     });
@@ -1794,7 +1821,12 @@
         byId('updatesScheduleMode').value = data.mode || 'off';
         byId('updatesScheduleOnceAt').value = data.onceAtUtc ? toDatetimeLocalValue(new Date(data.onceAtUtc)) : '';
         byId('updatesScheduleIntervalHours').value = data.intervalHours || 24;
-        byId('updatesScheduleCredentialWarning').classList.toggle('hidden', !!data.hasSavedCredentials);
+        const credentialHint = byId('updatesScheduleCredentialWarning');
+        const sources = { 'saved-winrm': 'saved WinRM account', 'saved-ad': 'saved AD account', 'ad-service-identity': 'AD service identity', 'service-identity': 'server service identity' };
+        credentialHint.textContent = data.globalCredentialError
+          ? `Scheduled pushes cannot start: ${data.globalCredentialError}`
+          : `Scheduled pushes use ${sources[data.globalCredentialSource] || 'Global credentials (saved WinRM account, AD fallback, then server service identity)'}.`;
+        credentialHint.classList.remove('hidden');
         updateScheduleFieldVisibility();
       })
       .catch(() => {});
@@ -2363,7 +2395,8 @@
   }
 
   function renderClientTokens() {
-    const items = state.clientTokens || [];
+    const { key, dir } = state.sort.clientTokens;
+    const items = applySort(state.clientTokens || [], entry => key === 'issuedAtUtc' ? sortableDate(entry.issuedAtUtc) : String(entry[key] || '').toLowerCase(), dir);
     const rows = items.map(entry => `<tr>
       <td>${escapeHtml(entry.computerName)}</td>
       <td>${escapeHtmlOrEmpty(entry.issuedAtUtc)}</td>
@@ -2372,6 +2405,7 @@
 
     byId('clientTokensBody').innerHTML = rows.join('') || '<tr><td colspan="3" class="empty">No machine has enrolled yet.</td></tr>';
 
+    renderSortHeaders();
     document.querySelectorAll('[data-revoke-client-token]').forEach(button => {
       button.addEventListener('click', () => revokeClientToken(button.dataset.revokeClientToken));
     });
@@ -2578,15 +2612,15 @@
       <td>${escapeHtmlOrEmpty(license.version)}</td>
       <td>${escapeHtmlOrEmpty(license.license)}</td>
       <td>${escapeHtmlOrEmpty(license.comment)}</td>
-      <td>${computers.length}</td>
-      <td><button class="link-button" type="button" data-license-detected="${licenseId}">${detectedComputers.length}</button></td>
+      <td class="hw-num">${computers.length}</td>
+      <td class="hw-num"><button class="link-button" type="button" data-license-detected="${licenseId}">${detectedComputers.length}</button></td>
       <td><button class="edit-button" type="button" data-edit-license="${escapeHtml(license.id)}">Edit</button></td>
       <td><button class="danger-button-ghost" type="button" data-delete-license="${escapeHtml(license.id)}">Delete</button></td>
     </tr>
-    <tr class="details-row hidden" data-license-computers-details="${licenseId}">
+    <tr class="details-row ${state.expandedDetails.has("license:computers:" + licenseId) ? "" : "hidden"}" data-license-computers-details="${licenseId}">
       <td colspan="8"><div class="details"><ul class="computer-list">${computers.map(c => `<li>${escapeHtml(c)}</li>`).join('') || '<li class="empty">No computers linked.</li>'}</ul></div></td>
     </tr>
-    <tr class="details-row hidden" data-license-detected-details="${licenseId}">
+    <tr class="details-row ${state.expandedDetails.has("license:detected:" + licenseId) ? "" : "hidden"}" data-license-detected-details="${licenseId}">
       <td colspan="8"><div class="details"><ul class="computer-list">${detectedComputers.map(c => `<li>${escapeHtml(c)}</li>`).join('') || '<li class="empty">No client currently reports this exact name + key.</li>'}</ul></div></td>
     </tr>`;
     });
@@ -2602,13 +2636,19 @@
     document.querySelectorAll('[data-license-computers]').forEach(button => {
       button.addEventListener('click', () => {
         const row = document.querySelector(`[data-license-computers-details="${button.dataset.licenseComputers}"]`);
-        if (row) row.classList.toggle('hidden');
+        if (row) {
+          const key = 'license:computers:' + button.dataset.licenseComputers;
+          if (row.classList.toggle('hidden')) state.expandedDetails.delete(key); else state.expandedDetails.add(key);
+        }
       });
     });
     document.querySelectorAll('[data-license-detected]').forEach(button => {
       button.addEventListener('click', () => {
         const row = document.querySelector(`[data-license-detected-details="${button.dataset.licenseDetected}"]`);
-        if (row) row.classList.toggle('hidden');
+        if (row) {
+          const key = 'license:detected:' + button.dataset.licenseDetected;
+          if (row.classList.toggle('hidden')) state.expandedDetails.delete(key); else state.expandedDetails.add(key);
+        }
       });
     });
   }
@@ -2841,6 +2881,7 @@
       </tr>
     `).join('') || '<tr><td colspan="6" class="empty">No license key sources configured.</td></tr>';
 
+    renderSortHeaders();
     tbody.querySelectorAll('[data-edit-license-key-source]').forEach(button => {
       button.addEventListener('click', () => openLicenseKeySourceForm(button.dataset.editLicenseKeySource));
     });
@@ -3047,7 +3088,7 @@
   function monitorSortValue(group, key) {
     if (key === 'computers') return group.computers.length;
     if (key === 'count' || key === 'diagonalInches') return group[key];
-    return (group[key] || '').toLowerCase();
+    return group[key] ? group[key].toLowerCase() : null;
   }
 
   function filteredMonitorGroups(clients, query) {
@@ -3074,9 +3115,9 @@
       const hidden = state.expandedDetails.has('hw:' + id) ? '' : 'hidden';
       const computers = g.computers.map(e => hardwareComputerItem(e.client,
         `<small>${e.count} monitor${e.count === 1 ? '' : 's'}${e.stale ? ' (last known)' : ''}</small>`)).join('');
-      return `<tr><td>${escapeHtml(g.manufacturer)}</td><td>${escapeHtml(g.model)}</td>
-        <td>${g.diagonalInches == null ? 'Unknown' : `Approx. ${g.diagonalInches.toFixed(1)} in`}</td><td>${g.count}${g.lastKnownCount ? `<small>${g.lastKnownCount} last known</small>` : ''}</td>
-        <td><button class="link-button" type="button" data-hw="${id}">${g.computers.length} computer${g.computers.length === 1 ? '' : 's'}</button></td></tr>
+      return `<tr><td>${escapeHtml(g.manufacturer)}</td><td><button class="link-button" type="button" data-hw="${id}">${escapeHtml(g.model)}</button></td>
+        <td class="hw-num">${g.diagonalInches == null ? 'Unknown' : `Approx. ${g.diagonalInches.toFixed(1)} in`}</td><td class="hw-num">${g.count}${g.lastKnownCount ? `<small>${g.lastKnownCount} last known</small>` : ''}</td>
+        <td class="hw-num">${g.computers.length}</td></tr>
         <tr class="details-row ${hidden}" data-hw-details="${id}"><td colspan="5"><div class="details"><ul class="computer-list">${computers}</ul></div></td></tr>`;
     }).join('') || '<tr><td colspan="5" class="empty">No matching monitor observations. Empty or unavailable scans do not identify attached equipment.</td></tr>';
     const coverage = { ok: 0, empty: 0, partial: 0, unavailable: 0, legacy: 0, stale: 0 };
@@ -3102,9 +3143,10 @@
     clients.forEach(client => {
       (client.disks || []).forEach(disk => {
         if (!disk.model) return;
-        const key = [disk.model, disk.type, disk.sizeGb].join('\x1f').toLowerCase();
+        const sizeGb = hardwareQuantity(disk.sizeGb);
+        const key = [disk.model, disk.type, sizeGb].join('\x1f').toLowerCase();
         if (!groups.has(key)) {
-          groups.set(key, { model: disk.model, type: disk.type || 'HDD', sizeGb: disk.sizeGb || 0, usb: false, clients: [], clientKeys: new Set() });
+          groups.set(key, { model: disk.model, type: disk.type || 'HDD', sizeGb, usb: false, clients: [], clientKeys: new Set() });
         }
         const group = groups.get(key);
         if (disk.usb === true) group.usb = true;
@@ -3124,10 +3166,10 @@
   function getRamGroups(clients) {
     const groups = new Map();
     clients.forEach(client => {
-      const totalMb = client.ramTotalMb || 0;
+      const totalMb = hardwareQuantity(client.ramTotalMb);
       const key = String(totalMb);
       if (!groups.has(key)) {
-        const totalGb = totalMb >= 1024 ? `${Math.round(totalMb / 1024)} GB` : `${totalMb} MB`;
+        const totalGb = totalMb ? totalMb >= 1024 ? `${Math.round(totalMb / 1024)} GB` : `${totalMb} MB` : 'Unknown';
         groups.set(key, { totalMb, totalGb, clients: [], clientKeys: new Set() });
       }
       const group = groups.get(key);
@@ -3298,7 +3340,7 @@
       const awaitingReport = !!client.lastInstalledAtUtc;
       const staleClass = stale ? ' stale' : '';
       const staleBadge = awaitingReport
-        ? ` <span class="usb-badge" title="Pushed at ${escapeHtml(formatDateTime(client.lastInstalledAtUtc))}, waiting for this client to report in">AWAITING REPORT</span>`
+        ? ` <span class="usb-badge" title="Pushed at ${escapeHtml(formatDateTime(client.lastInstalledAtUtc))}, expected ${escapeHtml(client.expectedClientVersion || "unknown")}; waiting for a matching inventory report">AWAITING REPORT</span>`
         : (stale ? ' <span class="usb-badge">STALE</span>' : '');
       const usbBadge = (state.showUsbStorageIndicator && client.hasUsbStorage) ? ' <span class="usb-badge">USB</span>' : '';
       const tokenBadge = client.tokenIssue
@@ -3385,7 +3427,7 @@
 
         <td><button class="link-button" type="button" ${expandAttr}>${escapeHtml(clientDisplayName(client))}</button> <small class="platform-tag">${escapeHtml(clientPlatformLabel(client))}</small>${domainHtml}${ipAddressesHtml ? `<small class="mono">${ipAddressesHtml}</small>` : ''}</td>
         <td>${statusBadges}</td>
-        <td>${escapeHtml(client.clientVersion)}</td>
+        <td>${escapeHtml(client.clientVersion)}${awaitingReport && client.expectedClientVersion ? `<small>Expected ${escapeHtml(client.expectedClientVersion)}</small>` : ''}</td>
         <td>${osCell}</td>
         <td>${officeCell}</td>
         <td>${activationCell}</td>
@@ -3619,8 +3661,10 @@
 
   function ingestionRejectionSortValue(entry, key) {
     switch (key) {
-      case 'timestampUtc': return new Date(entry.timestampUtc || 0).getTime();
+      case 'timestampUtc': return sortableDate(entry.timestampUtc);
       case 'sourceIp': return (entry.sourceIp || '').toLowerCase();
+      case 'hostname': return (entry.hostname || '').toLowerCase();
+      case 'matchedClient': return (entry.matchedClient || '').toLowerCase();
       case 'endpoint': return (entry.endpoint || '').toLowerCase();
       case 'reason': return (entry.reason || '').toLowerCase();
       default: return '';
@@ -3843,7 +3887,7 @@
         const detailsHidden = state.expandedDetails.has('hw:' + id) ? '' : 'hidden';
         const computers = g.clients.map(c => hardwareComputerItem(c, c.ramModules && c.ramModules.length ? `<small>${escapeHtml(c.ramModules.length)} module${c.ramModules.length === 1 ? '' : 's'}</small>` : '')).join('');
         return `<tr>
-          <td><button class="link-button" type="button" data-hw="${id}">${escapeHtml(g.totalGb)}</button></td>
+          <td class="hw-num"><button class="link-button" type="button" data-hw="${id}">${escapeHtml(g.totalGb)}</button></td>
           <td class="hw-num">${g.clients.length}</td>
         </tr>
         <tr class="details-row ${detailsHidden}" data-hw-details="${id}">
@@ -3892,6 +3936,9 @@
   }
 
   function render() {
+    byId('assetsView').classList.toggle('hidden', state.view !== 'assets');
+    byId('assetsTab').classList.toggle('active', state.view === 'assets');
+    if (window.WilAssets) window.WilAssets.show(state.view === 'assets');
     renderSafely('dashboardTiles', renderDashboardTiles);
     renderSafely('sortHeaders', renderSortHeaders);
     renderSafely('clientsTable', renderFilteredClientsTable);
@@ -3996,7 +4043,7 @@
       // update (which advances sourceUpdatedAt but not collectedAt - see
       // ApplyAdSyncFields server-side) would otherwise never change the
       // fingerprint and the poll would silently skip it.
-      .map(c => [c.computerName, c.collectedAt, c.sourceUpdatedAt, c.lastInventoryReceivedAtUtc, c.clientVersion, c.lastInstalledAtUtc].map(value => value || '').join('|'))
+      .map(c => [c.computerName, c.collectedAt, c.sourceUpdatedAt, c.lastInventoryReceivedAtUtc, c.clientVersion, c.lastInstalledAtUtc, c.expectedClientVersion, c.deploymentState, c.deploymentOutcome, c.monitorAliasRevision].map(value => value || '').join('|'))
       .sort()
       .join(';');
   }
@@ -4188,6 +4235,8 @@
   byId('dashboardTab').addEventListener('click', () => {
     setView('dashboard');
   });
+  byId('assetsTab').addEventListener('click', () => setView('assets'));
+  if (window.WilAssets) window.WilAssets.init({ getClients: () => state.clients });
   byId('clientsTab').addEventListener('click', () => {
     setView('clients');
   });
@@ -4228,6 +4277,13 @@
   byId('exportDiskBtn').addEventListener('click', exportHardwareDisk);
   byId('exportRamBtn').addEventListener('click', exportHardwareRam);
   byId('exportMonitorsBtn').addEventListener('click', exportHardwareMonitors);
+  document.addEventListener('keydown', event => {
+    const header = event.target.closest('th[data-sort-key]');
+    if (header && (event.key === 'Enter' || event.key === ' ')) {
+      event.preventDefault();
+      header.click();
+    }
+  });
   document.addEventListener('click', e => {
     const th = e.target.closest('th[data-sort-key]');
     if (th) {
@@ -4244,6 +4300,12 @@
       if (state.page[table] !== undefined) state.page[table] = 1;
       if (table === 'updates') {
         renderMergedUpdatesTable();
+      } else if (table === 'clientTokens') {
+        renderClientTokens();
+      } else if (table === 'certificateHistory') {
+        renderCertificateHistory();
+      } else if (table === 'installHistory') {
+        renderMergedInstallHistory();
       } else if (table === 'licenseKeySources') {
         renderLicenseKeySources();
       } else {

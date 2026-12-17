@@ -24,7 +24,7 @@ namespace WindowsInventoryLite
     internal sealed class Program
     {
         private const string ServiceName = "WindowsInventoryLite";
-        internal const string ProductVersion = "2.2.1";
+        internal const string ProductVersion = "2.5.4";
 
         private static int Main(string[] args)
         {
@@ -1574,7 +1574,8 @@ document.getElementById('loginForm').addEventListener('submit', function (event)
             foreach (Dictionary<string, object> client in LoadClientReports())
             {
                 string clientVersion = GetStringValue(client, "clientVersion");
-                if (IsClientVersionCurrent(clientVersion, net35Version, net40Version))
+                if (IsClientVersionCurrent(clientVersion, net35Version, net40Version) ||
+                    ShouldSuppressPendingDeployment(client, net35Version, net40Version, DateTime.UtcNow, options.WindowsDefaultIntervalHours))
                 {
                     continue;
                 }
@@ -1583,7 +1584,7 @@ document.getElementById('loginForm').addEventListener('submit', function (event)
                 {
                     continue;
                 }
-                if (!IsValidClientTarget(computerName))
+                if (!IsValidWindowsPushTarget(computerName))
                 {
                     DebugLogger.Log(options, "Schedule", "Scheduled Windows client update push skipped one target: '" + DebugLogger.SanitizeForLog(computerName) + "' is not a valid hostname or IPv4 address.");
                     continue;
@@ -1610,7 +1611,12 @@ document.getElementById('loginForm').addEventListener('submit', function (event)
 
             string username = "";
             string password = "";
-            ResolveUpdateCredentials(ref username, ref password, true, options.ClientUpdateUsername, options.ClientUpdatePassword);
+            string credentialSource, credentialError;
+            if (!TryResolveDeploymentCredentials(options, true, ref username, ref password, out credentialSource, out credentialError))
+            {
+                DebugLogger.Log(options, "Schedule", credentialError);
+                return;
+            }
 
             InstallJob job = new InstallJob();
             job.Id = Guid.NewGuid().ToString("N");
@@ -1624,6 +1630,7 @@ document.getElementById('loginForm').addEventListener('submit', function (event)
             job.Token = options.Token;
             job.Username = username;
             job.Password = password;
+            job.CredentialSource = credentialSource;
             job.Force = false;
             job.AddToTrustedHosts = false;
             job.RetentionDays = options.InstallLogRetentionDays;
@@ -1916,6 +1923,7 @@ document.getElementById('loginForm').addEventListener('submit', function (event)
                     {
                         SendUnauthorized(stream, request);
                     }
+                    else if (TryHandleAssetRegisterRoute(stream, request)) { }
                     else if (request.Method == "GET" && request.Path == "/api/v1/clients")
                     {
                         SendJson(stream, BuildClientIndex());
@@ -2112,6 +2120,10 @@ document.getElementById('loginForm').addEventListener('submit', function (event)
                     else if (request.Method == "GET" && (request.Path == "/" || request.Path == "/index.html"))
                     {
                         SendDashboardFile(stream, "index.html", DashboardHtml, "text/html; charset=utf-8");
+                    }
+                    else if (request.Method == "GET" && request.Path == "/asset-register.js")
+                    {
+                        SendDashboardFile(stream, "asset-register.js", "console.error('Equipment register module is missing. Reinstall dashboard content.');", "application/javascript; charset=utf-8");
                     }
                     else if (request.Method == "GET" && request.Path == "/app.js")
                     {
@@ -2435,7 +2447,7 @@ document.getElementById('loginForm').addEventListener('submit', function (event)
                 }
 
                 // These fields belong to the server, not to the client payload.
-                inventory.Remove("lastInstalledAtUtc");
+                ApplyDeploymentReceipt(inventory, previous);
                 inventory["lastInventoryReceivedAtUtc"] = DateTime.UtcNow.ToString("o", System.Globalization.CultureInfo.InvariantCulture);
 
                 string json = serializer.Serialize(inventory);
@@ -2454,9 +2466,8 @@ document.getElementById('loginForm').addEventListener('submit', function (event)
                 {
                     configResponse["ingestionToken"] = options.Token;
                 }
-                // Self-update's version/hash computation spawns real
-                // child processes (GetExeVersion) and hashes real files
-                // on every call - moved behind this same strict,
+                // Self-update reads package metadata and hashes files. Keep
+                // this work behind the same strict,
                 // unconditional token check rather than gated only on
                 // EnableWindowsClientSelfUpdate, so an anonymous or
                 // garbage-token caller can no longer trigger this cost on
@@ -3072,7 +3083,9 @@ document.getElementById('loginForm').addEventListener('submit', function (event)
             string username = GetStringValue(payload, "username") ?? "";
             string password = GetStringValue(payload, "password") ?? "";
             bool useStored = payload.ContainsKey("useStoredCredentials") ? Convert.ToBoolean(payload["useStoredCredentials"]) : GetStringValue(payload, "winRmAuthMode") != "manual";
-            ResolveUpdateCredentials(ref username, ref password, useStored, options.ClientUpdateUsername, options.ClientUpdatePassword);
+            string credentialSource, credentialError;
+            if (!TryResolveDeploymentCredentials(options, useStored, ref username, ref password, out credentialSource, out credentialError))
+            { SendJsonError(stream, credentialError, 400); return; }
             string serverUrl = GetStringValue(payload, "serverUrl");
             if (action != "uninstall")
             {
@@ -3087,6 +3100,7 @@ document.getElementById('loginForm').addEventListener('submit', function (event)
             job.Token = GetStringValue(payload, "token");
             if (String.IsNullOrEmpty(job.Token)) job.Token = options.Token;
             job.Username = username; job.Password = password;
+            job.CredentialSource = credentialSource;
             job.Force = payload.ContainsKey("force") && Convert.ToBoolean(payload["force"]);
             job.AddToTrustedHosts = payload.ContainsKey("addToTrustedHosts") && Convert.ToBoolean(payload["addToTrustedHosts"]);
             if (ContainsIpAddressTarget(targets) && !job.AddToTrustedHosts)
@@ -3207,7 +3221,7 @@ document.getElementById('loginForm').addEventListener('submit', function (event)
                     result["protocol"] = "winrm";
                     lock (installJobsLock) { job.Results.Add(result); SaveInstallJob(job); }
                     if (job.Action != "uninstall" && GetStringValue(result, "status") == "completed")
-                        PatchClientReportVersionAfterInstall(target, net35Version, net40Version, deploymentStartedAtUtc);
+                        PatchClientReportVersionAfterInstall(target, net35Version, net40Version, deploymentStartedAtUtc, GetStringValue(result, "deploymentOutcome"));
                 }
             }
             catch (Exception ex)
@@ -3292,69 +3306,6 @@ document.getElementById('loginForm').addEventListener('submit', function (event)
 
 
 
-        // A successful install push only becomes visible to
-        // LoadClientReports() - and therefore to the outdated-clients list
-        // both the dashboard and the update schedule read - once that
-        // client's own next inventory report arrives. Until then it still
-        // reads as outdated, so an interval-mode schedule shorter than the
-        // client's own reporting interval can redundantly re-push to a
-        // machine it just finished updating. Patching the stored report's
-        // clientVersion immediately after a successful push closes that
-        // gap; the client's own next report just confirms the same version
-        // once it arrives. A missing report file (this target has never
-        // reported at all yet) is left alone - nothing to patch.
-        private void PatchClientReportVersionAfterInstall(string computerName, string net35Version, string net40Version, DateTime deploymentStartedAtUtc)
-        {
-            string installedVersion = net35Version ?? net40Version;
-            if (String.IsNullOrEmpty(installedVersion))
-            {
-                return;
-            }
-
-            string path = Path.Combine(options.DataPath, SanitizeFileName(computerName) + ".json");
-            JavaScriptSerializer serializer = CreateJsonSerializer();
-
-            lock (reportFileLock)
-            {
-                if (!File.Exists(path))
-                {
-                    return;
-                }
-                Dictionary<string, object> report;
-                try
-                {
-                    report = serializer.Deserialize<Dictionary<string, object>>(File.ReadAllText(path, Encoding.UTF8));
-                }
-                catch
-                {
-                    return;
-                }
-                if (report == null)
-                {
-                    return;
-                }
-                // The restarted agent can report before the WinRM process finishes.
-                // Compare server receipt time and the reported version under the same lock.
-                // A version patched by another push is not a genuine acknowledgement.
-                DateTime receivedAtUtc = ParseUtcDate(GetStringValue(report, "lastInventoryReceivedAtUtc"), DateTime.MinValue);
-                if (receivedAtUtc >= deploymentStartedAtUtc &&
-                    String.IsNullOrEmpty(GetStringValue(report, "lastInstalledAtUtc")) &&
-                    IsClientVersionCurrent(GetStringValue(report, "clientVersion"), net35Version, net40Version))
-                {
-                    return;
-                }
-                report["clientVersion"] = installedVersion;
-                // Marks this client as "pushed but not yet confirmed" for the
-                // dashboard (see BuildClientIndex/app.js's awaiting-report
-                // badge) - deliberately NOT preserved across a real report:
-                // ReceiveInventory overwrites the whole file from the
-                // client's own POST body, which never includes this field,
-                // and ReceiveInventory explicitly strips any uploaded copy.
-                report["lastInstalledAtUtc"] = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ");
-                WriteReportAtomically(path, serializer.Serialize(report));
-            }
-        }
-
         // Credentials are never embedded in the command line (see
         // BuildCredentialReaderSnippet): they travel over the child
         // process's stdin pipe instead, which - unlike ProcessStartInfo.Arguments -
@@ -3433,7 +3384,8 @@ document.getElementById('loginForm').addEventListener('submit', function (event)
                         result["output"] = output;
                         result["error"] = error;
                         result["status"] = process.ExitCode == 0 ? "completed" : "failed";
-                        result["message"] = process.ExitCode == 0 ? "Client install command completed." : "Client install command failed.";
+                        result["deploymentOutcome"] = process.ExitCode == 0 ? ParseDeploymentOutcome(output) : "failed";
+                        result["message"] = process.ExitCode == 0 ? "Client deployment: " + result["deploymentOutcome"] + ". Report confirmation is tracked separately." : "Client install command failed.";
                     }
                 }
             }
@@ -5030,13 +4982,17 @@ document.getElementById('loginForm').addEventListener('submit', function (event)
         // clientSortValue's "os" case).
         private Dictionary<string, List<string>> BuildSharedActivationKeyGroups()
         {
+            return BuildSharedActivationKeyGroups(ReadClientReportSnapshots());
+        }
+
+        private static Dictionary<string, List<string>> BuildSharedActivationKeyGroups(List<ClientReportSnapshot> snapshots)
+        {
             Dictionary<string, List<string>> groups = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
-            JavaScriptSerializer serializer = CreateJsonSerializer();
-            foreach (string file in Directory.GetFiles(options.DataPath, "*.json"))
+            foreach (ClientReportSnapshot snapshot in snapshots)
             {
                 try
                 {
-                    Dictionary<string, object> report = serializer.Deserialize<Dictionary<string, object>>(File.ReadAllText(file, Encoding.UTF8));
+                    Dictionary<string, object> report = snapshot.Report;
                     if (report == null || !report.ContainsKey("computerName") || !report.ContainsKey("licenses"))
                     {
                         continue;
@@ -5088,7 +5044,9 @@ document.getElementById('loginForm').addEventListener('submit', function (event)
         internal ArrayList LoadClientReports()
         {
             ArrayList clients = new ArrayList();
-            JavaScriptSerializer serializer = CreateJsonSerializer();
+            List<ClientReportSnapshot> snapshots = ReadClientReportSnapshots();
+            string monitorAliasRevision;
+            Dictionary<string, string> monitorAliases = ReadMonitorAliases(out monitorAliasRevision);
 
             List<IngestionRejectionEntry> rejectionLogSnapshot;
             lock (ingestionRejectionLogLock)
@@ -5106,16 +5064,16 @@ document.getElementById('loginForm').addEventListener('submit', function (event)
             // review). Building this map costs O(logEntries) once, and each
             // client's lookup below is then O(1).
             Dictionary<string, IngestionRejectionEntry> newestRejectionByIp = BuildNewestRejectionByIp(rejectionLogSnapshot);
-            Dictionary<string, List<string>> sharedActivationKeyGroups = BuildSharedActivationKeyGroups();
+            Dictionary<string, List<string>> sharedActivationKeyGroups = BuildSharedActivationKeyGroups(snapshots);
 
-            foreach (string file in Directory.GetFiles(options.DataPath, "*.json"))
+            foreach (ClientReportSnapshot snapshot in snapshots)
             {
                 try
                 {
-                    string raw = File.ReadAllText(file, Encoding.UTF8);
-                    Dictionary<string, object> client = serializer.Deserialize<Dictionary<string, object>>(raw);
-                    client["sourceFile"] = Path.GetFileName(file);
-                    DateTime sourceUpdatedAtUtc = File.GetLastWriteTimeUtc(file);
+                    Dictionary<string, object> client = snapshot.Report;
+                    ApplyMonitorAliases(client, monitorAliases, monitorAliasRevision);
+                    client["sourceFile"] = snapshot.FileName;
+                    DateTime sourceUpdatedAtUtc = snapshot.UpdatedAtUtc;
                     client["sourceUpdatedAt"] = sourceUpdatedAtUtc.ToString("yyyy-MM-ddTHH:mm:ssZ");
 
                     string lastIngestSourceIp = GetStringValue(client, "lastIngestSourceIp");
@@ -5594,6 +5552,7 @@ document.getElementById('loginForm').addEventListener('submit', function (event)
             public string Token;
             public string Username;
             public string Password;
+            public string CredentialSource;
             public bool Force;
             public bool AddToTrustedHosts;
             public int RetentionDays;
@@ -5612,6 +5571,7 @@ document.getElementById('loginForm').addEventListener('submit', function (event)
                 result["mode"] = Mode;
                 result["serverUrl"] = ServerUrl;
                 result["username"] = Username;
+                result["credentialSource"] = CredentialSource;
                 result["force"] = Force;
                 result["addToTrustedHosts"] = AddToTrustedHosts;
                 result["retentionDays"] = RetentionDays;
@@ -7342,6 +7302,10 @@ document.getElementById('loginForm').addEventListener('submit', function (event)
             result["intervalHours"] = options.ClientUpdateScheduleIntervalHours;
             result["lastRunUtc"] = String.IsNullOrEmpty(options.ClientUpdateScheduleLastRunUtc) ? null : options.ClientUpdateScheduleLastRunUtc;
             result["hasSavedCredentials"] = !String.IsNullOrEmpty(options.ClientUpdateUsername) && !String.IsNullOrEmpty(options.ClientUpdatePassword);
+            string username = "", password = "", source, error;
+            TryResolveDeploymentCredentials(options, true, ref username, ref password, out source, out error);
+            result["globalCredentialSource"] = source;
+            result["globalCredentialError"] = error;
             JavaScriptSerializer serializer = CreateJsonSerializer();
             SendJson(stream, serializer.Serialize(result));
         }
@@ -8614,7 +8578,7 @@ document.getElementById('loginForm').addEventListener('submit', function (event)
             return Uri.UnescapeDataString(id).Trim();
         }
 
-        private static string GetExeVersion(string path)
+        private static string GetExeVersionLegacy(string path)
         {
             try
             {
@@ -9008,6 +8972,13 @@ document.getElementById('loginForm').addEventListener('submit', function (event)
         internal static bool RunSelfTests(TextWriter output)
         {
             bool allPassed = true;
+            allPassed &= RunAssetRegisterTests(output);
+            allPassed &= SelfTestCheck(output, "No-op deployments and genuine old/new HTTP receipts retain accurate versions", TestNoOpAndOldReportDeploymentState);
+            allPassed &= SelfTestCheck(output, "Monitor alias files validate codes, types, size and malformed JSON", TestMonitorAliasFileValidation);
+            allPassed &= SelfTestCheck(output, "Monitor aliases preserve raw codes, reported names and approximate sizes", TestMonitorAliasesPreserveReportedFacts);
+            allPassed &= SelfTestCheck(output, "Package metadata cache invalidates file changes and stays bounded", TestPackageMetadataCache);
+            allPassed &= SelfTestCheck(output, "Deployment credentials use manual, saved WinRM, AD and service precedence and reject incomplete pairs", TestDeploymentCredentialPrecedence);
+            allPassed &= SelfTestCheck(output, "Deployment receipts preserve pending state until the expected version and bound schedule suppression", TestDeploymentStateTransitions);
             allPassed &= SelfTestCheck(output, "FindHeaderEnd finds terminator in a single buffer", TestFindHeaderEndSingleBuffer);
             allPassed &= SelfTestCheck(output, "FindHeaderEnd finds terminator split across reads", TestFindHeaderEndSplitAcrossReads);
             allPassed &= SelfTestCheck(output, "FindHeaderEnd returns -1 when terminator is absent", TestFindHeaderEndNoMatch);
@@ -9072,7 +9043,7 @@ document.getElementById('loginForm').addEventListener('submit', function (event)
             allPassed &= SelfTestCheck(output, "Early new-version reports survive deployment completion", TestEarlyReportSurvivesDeploymentCompletion);
             allPassed &= SelfTestCheck(output, "Old reports and client clocks cannot confirm deployment", TestOldReportsCannotConfirmDeployment);
             allPassed &= SelfTestCheck(output, "Late reports clear pending deployment markers", TestLateReportClearsDeploymentMarker);
-            allPassed &= SelfTestCheck(output, "PatchClientReportVersionAfterInstall updates a target's stored clientVersion", TestPatchClientReportVersionAfterInstallUpdatesVersion);
+            allPassed &= SelfTestCheck(output, "Deployment records expected version without changing the reported version", TestPatchClientReportVersionAfterInstallUpdatesVersion);
             allPassed &= SelfTestCheck(output, "PatchClientReportVersionAfterInstall's lastInstalledAtUtc is cleared once a real report overwrites the file", TestPatchClientReportVersionAfterInstallFieldClearedByRealReport);
             allPassed &= SelfTestCheck(output, "PatchClientReportVersionAfterInstall is a no-op when the target has no stored report yet", TestPatchClientReportVersionAfterInstallMissingReport);
             allPassed &= SelfTestCheck(output, "DebugLogger.ResolvePath defaults under DataPath when unset", TestDebugLoggerResolvePathDefault);
@@ -12497,9 +12468,9 @@ document.getElementById('loginForm').addEventListener('submit', function (event)
 
                 JavaScriptSerializer serializer = CreateJsonSerializer();
                 Dictionary<string, object> report = serializer.Deserialize<Dictionary<string, object>>(File.ReadAllText(reportPath, Encoding.UTF8));
-                if (GetStringValue(report, "clientVersion") != "0.2.0")
+                if (GetStringValue(report, "clientVersion") != "0.1.0" || GetStringValue(report, "expectedClientVersion") != "0.2.0")
                 {
-                    return "expected clientVersion to be patched to '0.2.0', got '" + GetStringValue(report, "clientVersion") + "'";
+                    return "Deployment must preserve the reported version and record the expected version separately.";
                 }
                 if (GetStringValue(report, "computerName") != "PATCH-TEST-01")
                 {

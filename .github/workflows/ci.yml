@@ -13,6 +13,7 @@ jobs:
         shell: pwsh
         run: |
           node --check server/dashboard/app.js
+          node --check server/dashboard/asset-register.js
           node tests/dashboard-logic.test.js
           node tests/dashboard-styles.test.js
       - name: Run PowerShell tests
@@ -33,3 +34,25 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Net35 client self-tests failed' }
           ./build/WindowsInventoryLiteClient-net40.exe --self-test
           if ($LASTEXITCODE -ne 0) { throw 'Net40 client self-tests failed' }
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - name: Install browser test dependencies
+        shell: pwsh
+        run: |
+          npm ci
+          npx playwright install chromium
+      - name: Run real-browser dashboard regression tests
+        shell: pwsh
+        run: npm run test:browser
+      - name: Upload browser evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dashboard-browser-evidence
+          path: |
+            build/browser-*.png
+            build/assets-register-*.png
+          if-no-files-found: ignore

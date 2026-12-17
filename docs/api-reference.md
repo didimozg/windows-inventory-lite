@@ -1,6 +1,6 @@
 # HTTP API reference
 
-Server 2.2.1 serves Windows inventory and Windows agent management. See [all dispatch routes](./api-route-inventory.md) for the complete surface.
+Server 2.5.4 serves Windows inventory and Windows agent management. See [all dispatch routes](./api-route-inventory.md) for the complete surface.
 
 ## Authentication
 
@@ -11,7 +11,7 @@ Management endpoints require a dashboard session or Basic Auth. If dashboard cre
 ## Inventory
 
 ```json
-{"computerName":"PC-001","clientVersion":"0.22.0","collectedAt":"2026-12-15T08:00:00Z","software":[{"name":"Example App","version":"1.0","publisher":"Example"}],"ramModules":[],"disks":[],"licenses":[]}
+{"computerName":"PC-001","clientVersion":"2.5.0","collectedAt":"2026-12-15T08:00:00Z","software":[{"name":"Example App","version":"1.0","publisher":"Example"}],"ramModules":[],"disks":[],"licenses":[]}
 ```
 
 Optional collections must be arrays of objects; text fields must have valid types. Minimal older reports are accepted. The server merges current AD/manual descriptions and sticky USB state under a lock and atomically replaces the report file. Inventory acknowledgements contain `status`, `config.intervalHours`, and authenticated license-key sources. When enabled, self-update information remains under `config.update`, including `version`, `versionNet35`, `versionNet40`, hashes, signatures and HTTPS metadata.
@@ -45,3 +45,11 @@ Headers are limited to 64 KiB and request bodies to 16 MiB. A body must match Co
 ## Deployment report confirmation
 
 Ingestion sets server-owned `lastInventoryReceivedAtUtc` and removes `lastInstalledAtUtc` from incoming payloads. A successful WinRM push patches the stored version and sets the pending marker only if no genuine matching-version report was accepted since that target's deployment started. The comparison uses server receipt time, not the client clock. Existing pending markers from older server versions clear on the next accepted inventory report; the update does not infer past delivery from old report timestamps.
+
+## Deployment confirmation fields
+
+`clientVersion` remains the last reported version. Server-owned `expectedClientVersion`, `deploymentOutcome`, `deploymentState`, `lastDeploymentStartedAtUtc` and `lastInstalledAtUtc` track the separate deployment expectation. Client-supplied copies are ignored; an older report cannot clear a pending expected version. Global credentials resolve saved WinRM, enabled AD, then service identity; manual pairs override them and incomplete selected pairs return 400. See [reliability operations](reliability-operations.md) for suppression bounds, migration and diagnostic limits.
+
+## Equipment and workplaces
+
+Authenticated GET/POST `/api/v1/assets` and `/api/v1/workplaces`, GET/PUT card routes, and POST `/api/v1/asset-transfers` manage the independent equipment register. Mutations require the last-read integer revision; conflicts return 409 without overwriting another edit. History and captured observations survive client report changes/deletion. See [equipment register](equipment-register.md) for payloads, source receipt checks, limits and retention.

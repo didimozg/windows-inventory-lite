@@ -1,4 +1,4 @@
-﻿#requires -Version 2.0
+#requires -Version 2.0
 
 [CmdletBinding()]
 param(
@@ -509,6 +509,26 @@ function Get-CurrentIdentityName {
     }
 }
 
+function Start-ExistingClientService {
+    param([string]$ServiceName, [bool]$TokensChanged)
+
+    $service = Get-Service -Name $ServiceName -ErrorAction Stop
+    $wasRunning = $service.Status -eq 'Running'
+    if ($TokensChanged -and $service.Status -ne 'Stopped') {
+        Invoke-ServiceControl -Arguments @('stop', $ServiceName) -FailureMessage 'Failed to stop service after token changes.' -AllowedExitCodes @(0, 1062) | Out-Null
+        $service.WaitForStatus([System.ServiceProcess.ServiceControllerStatus]::Stopped, [TimeSpan]::FromSeconds(40))
+        Write-DeployLog 'Client service stopped to apply updated tokens.'
+    }
+    if ($TokensChanged -or $service.Status -ne 'Running') {
+        Invoke-ServiceControl -Arguments @('start', $ServiceName) -FailureMessage 'Failed to start existing service.' | Out-Null
+        $service.WaitForStatus([System.ServiceProcess.ServiceControllerStatus]::Running, [TimeSpan]::FromSeconds(40))
+        Write-DeployLog 'Client service started.'
+    }
+    if ($TokensChanged) { return 'token-restarted' }
+    if (-not $wasRunning) { return 'service-started' }
+    return 'already-current'
+}
+
 function Get-IsWindows7Family {
     $version = [Environment]::OSVersion.Version
     return ($version.Major -eq 6 -and $version.Minor -le 1)
@@ -608,11 +628,8 @@ if ($MyInvocation.InvocationName -ne '.') {
             Set-ServiceEnvironmentToken -ServiceName $ServiceName -SharedToken $ingestionTokenToWrite -EnrollmentToken $EnrollmentToken
             Set-RestrictedServiceRegistryKeyAcl -ServiceName $ServiceName
         }
-        $service = Get-Service -Name $ServiceName -ErrorAction SilentlyContinue
-        if ($service -and $service.Status -ne 'Running') {
-            Invoke-ServiceControl -Arguments @('start', $ServiceName) -FailureMessage 'Failed to start existing service.' | Out-Null
-            Write-DeployLog "Client service started."
-        }
+        $outcome = Start-ExistingClientService -ServiceName $ServiceName -TokensChanged ($ingestionTokenChanged -or $enrollmentTokenChanged)
+        Write-Output ('WIL_DEPLOYMENT_OUTCOME=' + $outcome)
         return
     }
 
@@ -667,4 +684,5 @@ if ($MyInvocation.InvocationName -ne '.') {
     Remove-LegacyClientFiles -LegacyRoot (Join-Path -Path $env:ProgramData -ChildPath 'WindowsInventoryLite') -NewServicePath $servicePath
 
     Write-DeployLog "Client service deployed. Version: $installedVersion"
+    Write-Output 'WIL_DEPLOYMENT_OUTCOME=updated'
 }

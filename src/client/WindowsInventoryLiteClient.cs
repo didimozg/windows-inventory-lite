@@ -19,7 +19,7 @@ namespace WindowsInventoryLite
     internal sealed class Program
     {
         private const string ServiceName = "WindowsInventoryLiteClient";
-        internal const string ProductVersion = "0.22.0";
+        internal const string ProductVersion = "2.5.4";
 
         private static int Main(string[] args)
         {
@@ -76,6 +76,7 @@ namespace WindowsInventoryLite
             private readonly ClientOptions options;
             private Timer timer;
             private int collectRunning;
+            private readonly ManualResetEvent stopping = new ManualResetEvent(false);
 
             public InventoryService(ClientOptions options)
             {
@@ -87,6 +88,7 @@ namespace WindowsInventoryLite
 
             protected override void OnStart(string[] args)
             {
+                stopping.Reset();
                 Dictionary<string, object> learned = new InventoryCollector(options).LoadLearnedState();
                 int interval;
                 if (learned.ContainsKey("intervalHours") && Int32.TryParse(Convert.ToString(learned["intervalHours"]), out interval) && interval >= 1 && interval <= 24)
@@ -96,6 +98,7 @@ namespace WindowsInventoryLite
 
             protected override void OnStop()
             {
+                stopping.Set();
                 if (timer != null) { timer.Dispose(); timer = null; }
                 DateTime deadline = DateTime.UtcNow.AddSeconds(25);
                 while (Interlocked.CompareExchange(ref collectRunning, 0, 0) != 0 && DateTime.UtcNow < deadline) Thread.Sleep(250);
@@ -103,11 +106,11 @@ namespace WindowsInventoryLite
 
             private void Collect(object state)
             {
-                if (Interlocked.CompareExchange(ref collectRunning, 1, 0) != 0) return;
+                if (stopping.WaitOne(0, false) || Interlocked.CompareExchange(ref collectRunning, 1, 0) != 0) return;
                 try
                 {
                     int previous = options.IntervalHours;
-                    new InventoryCollector(options).CollectAndSave();
+                    new InventoryCollector(options, stopping).CollectAndSave();
                     if (previous != options.IntervalHours && timer != null)
                         timer.Change(TimeSpan.FromHours(options.IntervalHours), TimeSpan.FromHours(options.IntervalHours));
                     DebugLogger.Log(options, "Server", "Collection cycle completed successfully.");
@@ -336,10 +339,14 @@ namespace WindowsInventoryLite
     internal sealed partial class InventoryCollector
     {
         private readonly ClientOptions options;
+        private readonly WaitHandle stopping;
 
-        public InventoryCollector(ClientOptions options)
+        public InventoryCollector(ClientOptions options) : this(options, null) { }
+
+        internal InventoryCollector(ClientOptions options, WaitHandle stopping)
         {
             this.options = options;
+            this.stopping = stopping;
         }
 
         public void CollectAndSave()
@@ -374,25 +381,12 @@ namespace WindowsInventoryLite
                 string responseBody;
                 try
                 {
-                    responseBody = PostJson(options.ServerUrl, json, options.Token);
+                    responseBody = PostInventoryWithRetry(json);
                 }
                 catch (InvalidOperationException ex)
                 {
-                    // A per-machine token stops working the moment it is
-                    // revoked (Settings > Server > Enrollment Token) or
-                    // rotated away by a later enrollment under the same
-                    // computerName (EnrollClient on the server - re-enrolling
-                    // an already-enrolled name now issues a brand-new token
-                    // rather than returning the old one unchanged). Without
-                    // this, a revoked/rotated-away client would 401 forever:
-                    // TryEnrollIfNeeded only ever attempts enrollment while
-                    // options.Token is still empty, and this client never
-                    // clears a token just because it stopped working. Clear
-                    // it here so the NEXT cycle's TryEnrollIfNeeded call
-                    // re-enrolls automatically - this cycle's report still
-                    // fails and propagates exactly as before (PostJson's own
-                    // "Server returned HTTP 401" exception, unchanged),
-                    // report acceptance is not retried inline.
+                    // Authentication failures are not transport retries. Allow the next
+                    // scheduled collection to enroll again when bootstrap is configured.
                     if (ShouldClearTokenForReenrollment(options.EnrollmentToken, ex.Message))
                     {
                         options.Token = "";
@@ -2199,6 +2193,8 @@ namespace WindowsInventoryLite
         internal static bool RunSelfTests(TextWriter output)
         {
             bool allPassed = true;
+            allPassed &= SelfTestCheck(output, "Inventory delivery retries the same snapshot, bounds failures and cancels waits", TestInventoryDeliveryRetries);
+            allPassed &= SelfTestCheck(output, "Real HTTP delivery recovers from 503 and exposes 401 without retrying", TestInventoryDeliveryHttp);
             allPassed &= SelfTestCheck(output, "IsVersionNewer returns true for a strictly greater version", TestIsVersionNewerReturnsTrueForStrictlyGreaterVersion);
             allPassed &= SelfTestCheck(output, "IsVersionNewer returns false for an equal version", TestIsVersionNewerReturnsFalseForEqualVersion);
             allPassed &= SelfTestCheck(output, "IsVersionNewer returns false for an older version", TestIsVersionNewerReturnsFalseForOlderVersion);

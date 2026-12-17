@@ -4,7 +4,70 @@ All notable changes to this project will be documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
-**Versioning:** server and Windows client versions advance independently. Earlier entries retain their historical component versions.
+**Versioning:** server and Windows client use one project version from 2.3.0 onward. Earlier entries retain their historical component versions.
+
+## [2.5.4] - 2026-12-16
+
+Server/dashboard and Windows client 2.5.4.
+
+- Use shared sortable header styling, direction indicators and keyboard controls throughout the dashboard, including nested software tables and the equipment register.
+- Sort client and software versions by numeric components and keep missing or invalid timestamps last.
+- Preserve linked/detected license lists across redraws; sort license counts and ingestion-log host/client fields.
+- Keep the Licenses Sources tab selected after navigation and reload through its canonical URL.
+- Add sorting to saved job history, enrolled computers and certificate history without changing administrative actions.
+- Wrap long job messages and size nested attempt tables within the results table so they do not push output columns out of view.
+- Check populated tables, expanded lists, column alignment and responsive layout in both themes with browser regression tests.
+
+## [2.5.3] - 2026-12-16
+
+Server/dashboard and Windows client 2.5.3.
+
+- Standardize Hardware numeric cell styling and keep Machines as a plain count in every table; group labels expand computer lists.
+- Normalize legacy numeric capacity strings before grouping/sorting disks and RAM; display missing RAM capacity as Unknown and keep unknown sort values last.
+- Make all Hardware sort headers keyboard-accessible with synchronized sort indicators.
+- Verify both sort directions for all 13 Hardware columns, expansion, counts, pagination and layout in both themes at narrow/wide widths.
+
+## [2.5.2] - 2026-12-16
+
+Server/dashboard and Windows client 2.5.2.
+
+- Show a plain numeric Machines count for Hardware monitor groups and expand/collapse the computer list by clicking the monitor model, matching the other Hardware tables.
+
+## [2.5.1] - 2026-12-16
+
+Server/dashboard and Windows client 2.5.1.
+
+- Use Machines for the Hardware monitor column and machine/machines for its expandable list label, matching the other Hardware tables.
+
+## [2.5.0] - 2026-12-15
+
+Server/dashboard and Windows client 2.5.0. Existing 2.4.0 clients remain compatible; the asset register is maintained by the server.
+
+- Add an equipment/workplace register with stable IDs, unique inventory numbers, optional links to computer/monitor observations and separate manual card fields.
+- Record assignment transfers/returns with reasons and history; prevent retirement or workplace archival while equipment remains assigned.
+- Add revision conflict checks and atomic independent persistence, equipment search/filtering, CSV export and dashboard card/history forms.
+
+## [2.4.0] - 2026-12-15
+
+Server/dashboard and Windows client 2.4.0.
+
+- Keep reported and expected client versions separate during deployment; preserve pending confirmation across old-version reports and accept genuine early acknowledgements.
+- Record structured installer outcomes and bound automatic duplicate-push suppression while awaiting a matching report.
+- Share Global credential resolution across manual and scheduled actions, reject incomplete accounts and show the selected source without secrets.
+- Read package versions from file resources with a bounded invalidating cache; parse report snapshots once per request for activation grouping and client lists.
+- Add a bounded PowerShell memory sampler and offline SHA-256 backup/restore utility with new-destination restore and preview support.
+- Add optional server-side PNP manufacturer aliases without changing raw observations.
+- Extract deployment, credential, package metadata and report snapshot code into server partial files.
+- Add locked Playwright tooling and real-browser CI regression checks for actions, settings, monitors and 17 dashboard views in narrow/wide light/dark layouts.
+
+## [2.3.0] - 2026-12-15
+
+Server/dashboard and Windows client 2.3.0.
+
+- Retry transient inventory delivery failures three times using the same collected snapshot, with bounded backoff and jitter. Service shutdown cancels retry waits.
+- Handle HTTP authentication failures explicitly without retrying invalid credentials; retain enrollment recovery after HTTP 401.
+- Restart an already-current service when deployment changes its tokens, and wait for the service to stop before starting it again.
+- Add regression tests for retry limits, cancellation, permanent rejection and token-only redeployment.
 
 ## [2.2.1] - 2026-12-15
 
